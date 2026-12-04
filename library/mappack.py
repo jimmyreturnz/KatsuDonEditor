@@ -50,7 +50,6 @@ DELETE_VERSION = "Delete"
 DELETE_AUDIO = "delete.mp3"
 MB = 1024 * 1024
 
-# osu!'s own hitsound file names; a set's custom samples are named this way.
 SAMPLE_NAME = re.compile(
     r"^(taiko-)?(normal|soft|drum)-(hit(normal|clap|whistle|finish)|slider(slide|tick|whistle))\d*"
     r"\.(wav|ogg|mp3)$", re.IGNORECASE)
@@ -67,7 +66,6 @@ def default_version(values: dict[str, str]) -> str:
 
 
 def safe_name(text: str) -> str:
-    # Windows refuses these in a name, and a trailing dot or space.
     return "".join(c for c in text if c not in '\\/:*?"<>|' and c >= " ").strip().rstrip(".")
 
 
@@ -149,7 +147,7 @@ def with_events(lines: list[str], background: str | None, ending: str) -> list[s
     out: list[str] = []
     section = ""
     placed = False
-    in_object = False  # inside a storyboard object's indented commands
+    in_object = False
     for line in lines:
         stripped = line.strip()
         if stripped.startswith("[") and stripped.endswith("]"):
@@ -196,7 +194,7 @@ def silent_mp3(length_ms: int) -> bytes:
 class Entry:
     path: Path
     version: str
-    background: Path | None = None  # None: the pack's, else the difficulty's own
+    background: Path | None = None
 
 
 @dataclass
@@ -307,7 +305,7 @@ def build_pack(entries: list[Entry], title: str, creator: str, songs_folder: Pat
         raise FileExistsError(f"{final.name} already exists in the Songs folder.")
     folder = final.with_name(final.name + " (updating)") if replace else final
     if folder.exists():
-        shutil.rmtree(folder)  # our own leftover from an update that failed
+        shutil.rmtree(folder)
     folder.mkdir(parents=True)
     try:
         report = _fill_pack(folder, entries, title, creator, background, include_delete,
@@ -317,7 +315,6 @@ def build_pack(entries: list[Entry], title: str, creator: str, songs_folder: Pat
             shutil.rmtree(folder, ignore_errors=True)
         raise
     if replace:
-        # osu! holds the selected set's audio open, and then neither move can happen.
         if replace.exists() and not QFile.moveToTrash(str(replace)):
             shutil.rmtree(folder, ignore_errors=True)
             raise OSError(f"{replace.name} is in use: select another set in osu! and try again.")
@@ -337,8 +334,6 @@ def _fill_pack(folder: Path, entries: list[Entry], title: str, creator: str,
     seen: dict[str, str] = {}
     for document in documents if tag_creators else ():
         name = metadata.read_keys(document.lines, "Metadata").get("Creator", "").strip()
-        # A difficulty loaded back from the pack already carries the pack's
-        # creator, and its original mapper is already in its tags.
         if name and name.lower() != creator.lower():
             seen.setdefault(name.lower(), name)
     creators = list(seen.values())

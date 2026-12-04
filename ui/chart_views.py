@@ -191,93 +191,32 @@ def combo_step(pixels_per_object: float, label_px: float) -> int:
 
 
 class TimelineGameplay(TimeAxisMixin, QWidget):
-    # Tools whose gesture is "drag a range", not "click a spot". Listed once
-    # because mousePressEvent has to start the drag and mouseReleaseEvent has
-    # to emit the range, and a tool added to one tuple and not the other is a
-    # press that grabs the mouse and a release that never lets go.
     RANGE_TOOLS = ("function", "convert", "kiai")
 
     selection_changed = Signal(object)
     selection_finalized = Signal(object)
     seek_requested = Signal(float)
     snap_changed_by_wheel = Signal(int)
-    # (note_kind, snapped_time_ms, new_combo, big) -- emitted on left click
-    # when self.tool is "don"/"kat"; Shift-click places a big (finisher) note,
-    # the same modifier that already marks a slider/spinner big on release.
-    # The widget holds no MainWindow reference, so it emits the request rather
-    # than mutating the document itself; the owner (MainWindow, per
-    # difficulty) builds the HitObject.
     note_place_requested = Signal(str, float, bool, bool)
-    # (note_kind, start_ms, end_ms, new_combo, big) -- slider/spinner
-    # placement is a click-drag (start position to stop position), not a
-    # single click; a plain click without drag arrives here too, with
-    # start_ms == end_ms, and the owner falls back to a small default length.
     note_place_with_duration_requested = Signal(str, float, float, bool, bool)
-    # (uid, new_end_ms) -- dragging an existing slider/spinner's right edge.
     note_duration_edit_requested = Signal(int, float)
-    # (note uid) -- a fake slider's `length`, which is the one number that
-    # decides how far it draws and is not reachable by dragging: its tail is
-    # behind its head, so `_extendable_note_near_edge` never sees an edge.
     note_length_edit_requested = Signal(int)
-    # uid of the note nearest a right click, within a small pixel radius.
     note_delete_requested = Signal(int)
-    # list[uid] -- Delete/Backspace with a selection, Editor-page views only.
-    # One signal for the whole selection so the owner can push a single undo
-    # step instead of one per note.
     notes_delete_requested = Signal(object)
-    # New window_ms after a Ctrl+wheel zoom. Zoom is a per-difficulty
-    # property: every view of the same difficulty (chart and SV alike) has to
-    # keep showing the same time span or they stop scrolling together.
     zoom_changed = Signal(float)
-    # uid -- double click on a red line, in a view that allows it. Only the
-    # barline gimmick layer does; everywhere else the red lines are drawn for
-    # reference and do not respond. The owner reads the point's own values.
     timing_line_edit_requested = Signal(int)
-    # list[uid] -- right click on a red line, or Delete with red lines selected.
-    # One signal for the whole set so a bulk delete is a single undo step.
     timing_lines_delete_requested = Signal(object)
-    # (start_ms, end_ms) -- drag-select with the function tool. The chart view's
-    # equivalent of SVEditorView.function_range_requested, and the barline
-    # layer's route to generating a run of red lines over a range.
     timing_function_range_requested = Signal(float, float)
-    # (note uids, timing point uids, delta_ms) -- a select-tool drag that
-    # started on an object or an owned red line rather than on empty space. The
-    # view reports only what was actually grabbed; growing that into the whole
-    # gimmick structure around it is the owner's job, because which lines belong
-    # to which structure is its knowledge and not the view's.
     objects_move_requested = Signal(object, object, float)
 
-    # The height every fixed pixel size in paintEvent was measured at. The
-    # gimmick page's layers are drawn scaled against it, and so is a standalone
-    # view now that MIN_HEIGHT is below it.
     DESIGN_HEIGHT = 180
-    # The smallest a standalone view is allowed to get. Its own number rather
-    # than DESIGN_HEIGHT because the two are different jobs: one is what the
-    # artwork was measured at, the other is how much room a view demands on a
-    # page that stacks several of them. Tied together, asking for a shorter
-    # view also rescaled every tick and label in it.
     MIN_HEIGHT = 80
-    # What the height control opens on. Not MIN_HEIGHT: the floor is how short
-    # a view may be pushed, and lowering it should not shorten everybody's
-    # views by itself.
     DEFAULT_VIEW_HEIGHT = 120
 
-    # Note radius as a fraction of the view height, (full row, split row), and
-    # its ceiling. A chart view is read as a row of timestamps rather than as
-    # gameplay, so these are well under the sizes the view was first drawn at
-    # -- tuned by eye against a stack of views rather than derived.
     NOTE_HEIGHT_FRACTIONS = (0.204, 0.141)
     NOTE_RADIUS_MAX = 25.0
-    # The gimmick page keeps the pre-halving numbers: a band is 88px, so its
-    # notes are already scaled down by the same height that scales everything
-    # else there, and halving them again leaves less circle than the lines
-    # drawn beside it.
     GIMMICK_NOTE_HEIGHT_FRACTIONS = (0.22, 0.15)
     GIMMICK_NOTE_RADIUS_MAX = 31.0
-    # A finisher a third bigger again than its scale below makes it, on both
-    # pages (owner, 2026-10-08): at the old size a big note in a dense row
-    # did not stand out from the small ones around it. The hit test reads
-    # the same radius, so the grab grows with it.
     FINISHER_ENLARGE = 1.33
 
     def __init__(self) -> None:
@@ -289,117 +228,35 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
         self._max_extend_ms = 0.0
         self.timing_points: list[TimingPoint] = []
         self._timing_times: list[float] = []
-        # Every point, inherited ones included. `timing_points` above is the
-        # uninherited-only list the beat grid needs; a slider's length depends
-        # on the SV in force at it, and that only exists on inherited points.
         self._sv_points: list[TimingPoint] = []
-        # The map's [Difficulty] SliderMultiplier, the other half of that same
-        # conversion. Falls back to osu!'s default until a document is loaded.
         self.slider_multiplier = SLIDER_MULTIPLIER_ASSUMED
         self.selected: set[int] = set()
-        # Red lines picked by a drag, in a view that owns them. Kept apart from
-        # `selected` (which is note original_index) because the barline layer
-        # shows no notes at all and these are what its Delete acts on.
         self.selected_timing_uids: set[int] = set()
-        # Predicate deciding which hit objects this view shows; see refresh_notes.
         self.object_filter = None
-        # Draw the document's uninherited (BPM) points as vertical red lines.
-        # Off for the shared player timeline and the Editor page's chart views,
-        # where the snap grid already says where the beats are; on for the
-        # gimmick layers, whose whole subject matter is red lines.
         self.show_timing_lines = False
-        # Hand this view's red lines to its tools -- right click deletes one,
-        # select drags one, a rubber band picks them up. The barline layer
-        # only: a red line is that layer's material, and it is view-only
-        # elsewhere.
         self.timing_edit_enabled = False
-        # ...and let a double click on one open its BPM. Both structure layers,
-        # because a fake slider's red line is the half of it that makes the
-        # object fake and retiming that line is how a shiny is tuned. Separate
-        # from `timing_edit_enabled` on purpose: the fake slider layer must not
-        # let the line be dragged on its own, since a line pulled out from
-        # under its sliders dismantles the structure rather than moving it
-        # (only `_expand_move` knows how to move the whole thing, and it
-        # recognises a structure by the object, not the line).
         self.timing_dialog_enabled = False
-        # Right click on a drawn red line removes that line alone, with no
-        # dragging or selecting. The fake slider layer: a mapper removing the
-        # line under a slider wants the slider kept, and a right click on the
-        # slider itself -- tried first -- still takes both.
         self.timing_delete_enabled = False
-        # Restrict the drawn red lines to these milliseconds; None draws all of
-        # them. The fake slider layer sets it to the fake sliders' own times, so
-        # the line it shows is the one squashing the object beside it rather
-        # than every red line in the map.
         self.timing_line_times: set[int] | None = None
-        # Derives the above from the document on every refresh -- see
-        # SVEditorView.point_times_for, which solves the same staleness.
         self.timing_line_times_for = None
-        # How the hover preview draws a Don/Kat: as the note itself, as the
-        # yellow fake slider it will become, or as the bar a barline note draws.
-        # The shape a tool writes differs per layer, so the ghost has to as well.
         self.ghost_style = "note"
-        # (start, end, distance, slider_offset) while the Multiple Fake Slider
-        # tool is held, None otherwise -- the run its ghost previews. The offset
-        # rides along because the view has no gimmick config of its own to read
-        # it from. See `_set_gimmick_tool`.
         self.multi_run: tuple[int, int, int, int] | None = None
-        # Write the BPM beside each red line this view owns. On in the barline
-        # layer, whose whole material is red lines and where the number used to
-        # be readable only by dropping down to the SV layer under it.
         self.show_bpm_labels = False
-        # Milliseconds whose red line belongs to a *different* layer, drawn
-        # dimmed and untouchable here. Supplied by the owner, because which
-        # structure owns what is its knowledge, not the view's.
         self.foreign_times: set[int] = set()
-        # ...derived from the document on every refresh, like the other two
-        # `_for` hooks: the objects it depends on move as the map is edited.
         self.foreign_times_for = None
-        # Milliseconds carrying a gimmick line -- the centre of a structure, as
-        # opposed to one of the restore lines around it. A drag lands one of
-        # these on the snap grid and a right click resolves to it, so which
-        # lines they are has to be exact: the BPM that makes a line a gimmick
-        # line is configurable per layer, and guessing "anything above 1000" got
-        # a 900 BPM gimmick wrong in one direction and a real 1200 BPM section
-        # wrong in the other. Supplied by the owner for the same reason
-        # `foreign_times` is -- it holds the configs.
         self.gimmick_times: set[int] = set()
         self.gimmick_times_for = None
-        # Milliseconds carrying a shiny note -- a stack of fake sliders on one
-        # timestamp, which is what reads as white. Derived from the document per
-        # refresh like the three sets above, because "is this a shiny" is a
-        # question about how many objects share a millisecond and that changes
-        # with every placement.
         self.shiny_times: set[int] = set()
         self.shiny_times_for = None
-        # Two rows and a centred grid, for the fake slider layer alone: it shows
-        # two kinds of drawn object one millisecond apart, and stacked on one
-        # baseline at gimmick zoom they are the same blob. Fake sliders take the
-        # upper row, shiny notes the lower, and the snap ticks move to the
-        # middle so neither row is drawn over them.
         self.split_rows = False
 
         self.current_time = 0.0
         self.window_ms = 2000.0
         self.snap_divisor = 4
-        # Bottom-anchored (today's shared player-deck timeline) by default.
-        # Editor-page chart/gimmick views turn this on: snap ticks radiate
-        # both above and below the baseline and notes sit centered on it.
         self.symmetric = False
-        # What the view is *for*, apart from how it is drawn: an Editor-page
-        # view (no click-to-seek, Delete deletes, a tool target) rather than
-        # the Fancy Arranger's transform-selection surface. It used to be read
-        # off `symmetric`, which stopped working once the Fancy timeline was
-        # drawn centred too (2026-10-08). set_symmetric sets both.
         self.editor_view = False
-        # "select" preserves today's drag-select-by-time-range behavior
-        # (used by the shared Fancy Arranger timeline). Editor-page chart
-        # views switch this via their own tool row; nothing else ever
-        # changes it, so the shared timeline's behavior is untouched.
         self.tool = "select"
         self.new_combo = False
-        # The Finisher toggle (tool 4, E): Shift held down for good. Read
-        # wherever Shift is, so the two always mean the same note.
         self.finisher = False
 
         self.drag_start_x: float | None = None
@@ -413,86 +270,40 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
         self.auto_scroll_timer.timeout.connect(self._auto_scroll_selection)
         self.is_playing = False
 
-        # Hover ghost: the note that would be placed if you clicked right
-        # now, shown translucent. Needs mouse tracking since plain
-        # mouseMoveEvent only fires with a button held otherwise.
         self.setMouseTracking(True)
         self._hover_time: float | None = None
         self._hover_y: float | None = None
-        # The y a rubber band started at, which on a split layer is the row it
-        # selects in. None for every drag that is not a selection.
         self._drag_y: float | None = None
-        # What a Ctrl rubber band adds to: (note indexes, line uids) selected
-        # when it started. None for a plain band, which replaces.
         self._band_base: tuple[set, set] | None = None
         self._move_clicked: tuple = (None, None)
 
-        # Slider/spinner placement is click-drag (start -> stop), not a
-        # single click with a fixed length.
         self._placing_tool: str | None = None
         self._placing_start_time: float | None = None
         self._placing_end_time: float | None = None
-        # Dragging an existing slider/spinner's right edge to extend it.
         self._resizing_note = None
         self._resize_new_end_time: float | None = None
-        # Whether a select-tool press on an object drags it to a new time
-        # instead of starting a rubber-band selection.
         self.move_enabled = False
-        # Whether double-clicking an object here types its length. Layer 2's,
-        # because a fake slider is the only object whose length is a gimmick
-        # parameter rather than a duration you drag.
         self.note_length_dialog_enabled = False
-        # On a normal chart every click lands near a note, so a bare press
-        # only starts a move when the note under it is already selected --
-        # rubber-band selecting is still what an unselected note's click (or
-        # drag) does, and a plain click with no drag still fully deselects
-        # (see _finish_move) rather than reselecting what it landed on. A
-        # gimmick layer has neither rule: the material is sparse, a structure
-        # is placed and then nudged before it is ever selected, and a click
-        # there always means "select this".
         self.move_requires_selection = False
-        # Select-tool drag of something rather than of empty space -- see
-        # objects_move_requested and _begin_move.
         self._move_note_uids: list[int] = []
         self._move_point_uids: list[int] = []
         self._move_origin: float | None = None
         self._move_anchor_time = 0.0
         self._move_delta = 0.0
         self._move_snaps = True
-        # What to place instead, if a grab under a placement tool turns out to
-        # be a plain click rather than a drag.
         self._move_fallback: tuple | None = None
 
         self.don_brush = QColor(*DON_COLOR, 180)
         self.kat_brush = QColor(*KAT_COLOR, 180)
         self.slider_brush = QColor(*DRUMROLL_COLOR, 180)
-        # An osu! skin's note art, or None for the built-in circles.
         self.skin = None
         self.ghost_don_brush = QColor(*DON_COLOR, 90)
         self.ghost_kat_brush = QColor(*KAT_COLOR, 90)
         self.ghost_slider_brush = QColor(*DRUMROLL_COLOR, 90)
-        # A shiny note is several drumrolls on one millisecond, drawn as one
-        # mark rather than as three overlapping yellows (which at this size is
-        # just a blob).
-        #
-        # **White, for separation.** This layer is an editing view and the
-        # colour is a label, not a simulation: white is the one thing that
-        # cannot be mistaken for the drumroll yellow beside it, so a stack is
-        # tellable from a lone fake slider at a glance.
-        #
-        # It is deliberately *not* what the game does, and the comment that
-        # used to be here claimed otherwise -- that a stack "washes out to
-        # white" in play. It does not: a pile of opaque heads reads as one
-        # head, which is why the gameplay preview draws it flat #fcb806.
         self.shiny_brush = QColor(255, 254, 245, 235)
         self.ghost_shiny_brush = QColor(255, 254, 245, 120)
-        # Spinner extent: grey so it reads as "this span is occupied" rather
-        # than competing with don/kat/slider colour coding.
         self.spinner_band_brush = QColor(190, 195, 205, 70)
         self.spinner_edge_pen = QPen(QColor(220, 226, 236, 170), 2)
-        # Captured here, after every fill above is built, so set_note_opacity
-        # scales from the built-in look instead of compounding each time it is
-        # called -- and so a fill added later is picked up by naming it once.
         self._base_note_alphas = {
             name: getattr(self, name).alpha() for name in (
                 "don_brush", "kat_brush", "slider_brush",
@@ -504,16 +315,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
 
         self.setMinimumHeight(self.MIN_HEIGHT)
         self.setFocusPolicy(Qt.StrongFocus)
-        # paintEvent opens with an opaque fill of the whole rect, so nothing
-        # behind this widget is ever seen. Without the attribute Qt did not
-        # know that, and on every frame repainted what sits underneath --
-        # the EditorViewFrame's stylesheet (a rounded, bordered rect drawn
-        # through QStyleSheetStyle) and the scroll viewport -- only to cover
-        # it again. Measured: over half of a six-chart Editor frame was Qt's
-        # own work in processEvents, not these paintEvents. If a paintEvent
-        # here ever stops filling its whole rect, this has to go with it, or
-        # stale pixels show through. Below 100% View opacity it still fills
-        # everything: `paint_view_ground` lays the backdrop under it itself.
         self.setAttribute(Qt.WA_OpaquePaintEvent, True)
 
     def restyle_pens(self) -> None:
@@ -528,21 +329,9 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
         self.bpm_label_pen = QPen(theme.screen_rgba(225, 230, 240, 200), 1)
         self.label_font = value_label_font(self.font())
         self.cursor_pen = QPen(theme.screen("#ffffff"), 3)
-        # Two weights of red line: the ones this view owns, and the ones drawn
-        # so the owned ones can be read in context.
         self.timing_line_pen = QPen(QColor(255, 90, 90, 235), 2)
         self.timing_line_ref_pen = QPen(QColor(255, 90, 90, 90), 1)
-        # Where a line being dragged started. Dashed as well as faded, so it
-        # cannot be misread as one of the reference lines above.
         self.timing_line_ghost_pen = QPen(QColor(255, 90, 90, 110), 2, Qt.DashLine)
-        # Built once instead of constructing a QPen per tick per frame --
-        # at fine snap divisors with many chart views open simultaneously,
-        # that allocation churn was a real contributor to paint stutter.
-        # (kind -> (QPen, tick_height))
-        # Two ticks are two ticks only with a background pixel between them,
-        # and the widest tick pen is 2px -- so a grid finer than this is a
-        # filled rectangle drawn one line at a time. Read off the pens rather
-        # than typed, so restyling a tick cannot silently invalidate it.
         self._tick_styles = {
             "beat": (QPen(theme.screen("#f2f2f2"), 2), 32),
             "half": (QPen(QColor("#ff5151"), 2), 24),
@@ -589,10 +378,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
                 QRectF(x, center_y - radius, body_end - x, radius * 2),
                 middle, QRectF(middle.rect()),
             )
-        # Origin TopLeft, per the wiki: the cap butts onto the end of the track
-        # and reaches past it, the way the head reaches back past the start. A
-        # negative length collapses the track, not the cap -- see
-        # GameplayViewerView._draw_skinned_roll.
         tail = skin.scaled("taiko-roll-end", diameter,
                            QColor(fill.red(), fill.green(), fill.blue()))
         if tail is not None:
@@ -629,10 +414,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
         note or clear the current selection the way a fresh load_document
         would.
         """
-        # The gimmick editor's layers each show one kind of object, so that a
-        # fake slider can be selected and dragged without the real chart's notes
-        # sitting under the cursor. Everywhere else this is None and every
-        # object is shown.
         if self.object_filter is None:
             self.notes = document.hit_objects
         else:
@@ -640,8 +421,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
         if self.timing_line_times_for is not None:
             self.timing_line_times = self.timing_line_times_for(document)
         self.note_times = [note.time for note in self.notes]
-        # Only over the whole chart: a gimmick layer's filtered list would
-        # count its own objects, not the combo.
         breaks = break_periods(getattr(document, "lines", ())) if self.object_filter is None else ()
         self.note_combo = ([number for number, _note in combo_numbers(self.notes, breaks)]
                            if self.object_filter is None else [])
@@ -655,25 +434,11 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
             self.kiai_bands = self.kiai_bands_for(document)
         else:
             self.set_kiai_from(document.timing_points)
-        # NOT shared with MainWindow._sorted_points/_uninherited_points_cached
-        # (unlike SVEditorView's own timing_points/_beat_points) -- reverted
-        # after a report that the regular Editor page's snap grid started
-        # shifting position right after this sharing landed. Independent
-        # investigation and repeated stress tests of the shared path found no
-        # provable defect, but the report pointed at this exact view and this
-        # exact change, and a wrong snap grid is worse than the sort it saves.
-        # `extract_timing_points` is the same composition
-        # (uninherited_points(sorted_by_time(...))), done locally again.
         self.timing_points = extract_timing_points(document)
         self._timing_times = [point.time for point in self.timing_points]
         self._sv_points = sorted_by_time(document.timing_points)
         self.slider_multiplier = document.slider_multiplier
-        # Lines deleted elsewhere must not stay "selected" forever -- the same
-        # rule SVEditorView.refresh_points applies to its own selection.
         self.selected_timing_uids &= {point.uid for point in self.timing_points}
-        # Longest slider/spinner duration, so paintEvent can widen its visible-
-        # notes lookup: a long spinner's band must stay drawn until its *end*
-        # scrolls out of view, not just its start.
         self._max_extend_ms = 0.0
         for note in self.notes:
             if note.is_slider or note.is_spinner:
@@ -684,9 +449,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
 
     def set_tool(self, tool: str) -> None:
         self.tool = tool
-        # The placement ghost is drawn from the tool, and a view repaints on
-        # mouse move: picking Kat over a still cursor kept showing a Don until
-        # the mouse twitched (owner, 2026-10-08). Same reason as Shift.
         self.update()
 
     def set_new_combo(self, value: bool) -> None:
@@ -786,7 +548,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
             )
             distance = abs(self.x_for_time(note.time) - x)
             if note.is_spinner and self._on_spinner_band(note, x):
-                # A spinner is its whole duration: anywhere on the band is on it.
                 distance = 0.0
             if distance <= reach and (best_distance is None or distance < best_distance):
                 best = note; best_distance = distance
@@ -803,10 +564,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
             return float(note.end_time) if note.end_time is not None else None
         if note.is_slider and note.length is not None and note.slides is not None:
             timing = active_timing(self.timing_points, note.time)
-            # `self.timing_points` is the uninherited-only list (see
-            # extract_timing_points), where every point reads as 1.0x -- so the
-            # SV has to come off the full list, which is what osu! resolves the
-            # slider's speed from at the slider's own start time.
             sv = sv_at(self._sv_points, note.time)
             duration = duration_for_slider_length(
                 note.length * note.slides, timing.beat_length, sv, self.slider_multiplier,
@@ -830,13 +587,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
 
     def mousePressEvent(self, event) -> None:
         if event.button()==Qt.RightButton:
-            # A drag-selection is live and this press landed on the page's
-            # timing bar rather than in the view: scrub the playhead there
-            # instead of deleting whatever sits under the cursor, so a range
-            # longer than one screenful can be built without dragging all the
-            # way through it. Only reachable at all because grabMouse() during
-            # the drag routes every event here regardless of where the cursor
-            # actually is -- see TimeAxisMixin._press_is_on_timing_bar.
             if self.drag_anchor_time is not None and self._press_is_on_timing_bar(
                 event.globalPosition().toPoint()
             ):
@@ -848,8 +598,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
                 event.accept()
                 return
             note = self._note_near_x(event.position().x(), y=event.position().y())
-            # On something selected, right click is Delete: the whole
-            # selection goes, not just the one under the cursor.
             if note is not None and note.original_index in self.selected and self._delete_selection():
                 event.accept()
                 return
@@ -857,9 +605,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
                 self.note_delete_requested.emit(note.uid)
                 event.accept()
                 return
-            # No note under the cursor: in a layer that owns its red lines, the
-            # red line is what right click is for. Tried second so a layer
-            # showing both never loses the note to the line beneath it.
             if self.timing_edit_enabled:
                 point = (
                     self._gimmick_centre_near_x(event.position().x())
@@ -870,8 +615,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
                 ):
                     self.timing_lines_delete_requested.emit([point.uid])
             elif self.timing_delete_enabled:
-                # Only the lines this view draws: no structure centre lookup,
-                # because the point is to take the line and nothing around it.
                 point = self._timing_point_near_x(event.position().x())
                 if point is not None:
                     self.timing_lines_delete_requested.emit([point.uid])
@@ -881,9 +624,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
             return
 
         if self.tool in self.RANGE_TOOLS:
-            # Same gesture as the SV editor's function tool: drag a range, then
-            # answer a dialog about what to fill it with. The others share it --
-            # they also act on a range, they just need nothing else asked.
             self.drag_start_x = event.position().x()
             self.drag_mouse_x = self.drag_start_x
             self.drag_anchor_time = self.time_for_x(self.drag_start_x)
@@ -894,8 +634,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
             return
 
         if self.tool in ("slider", "spinner"):
-            # Extend an already-placed slider/spinner if the click landed
-            # near its right edge; otherwise start placing a new one.
             existing = self._extendable_note_near_edge(event.position().x())
             if existing is not None:
                 self._resizing_note = existing
@@ -913,18 +651,7 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
 
         if self.tool != "select":
             time_ms = self.snap_ms(self.time_for_x(event.position().x()))
-            # The event's own modifiers, never the cached global -- see
-            # `shift_is_held`. A tap of Shift used to stick.
             big = bool(event.modifiers() & Qt.ShiftModifier) or self.finisher
-            # Pressing on something that is already there starts a move, even
-            # with a placement tool in hand. Dragging is how a gimmick object
-            # gets nudged, and having to switch back to Select first is the
-            # reason it read as "objects can't be moved" -- after placing a run
-            # of them, the placement tool is what you are still holding.
-            #
-            # A press that does not turn into a drag still places, so clicking
-            # an existing note to retype it (Don over a Kat) is unchanged: the
-            # placement is only handed over once the object has actually moved.
             grabbed = (
                 self._note_near_x(event.position().x(), y=event.position().y())
                 if self.move_enabled else None
@@ -938,16 +665,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
             event.accept()
             return
 
-        # A tail grab takes priority over everything else select does, but
-        # only within its own small radius (_extendable_note_near_edge's 16px,
-        # tighter than the note body _note_near_x reaches with) -- so a click on
-        # a slider's head or body still falls through to the move/rubber-band
-        # handling below.
-        # Independent of move_enabled: a drumroll's tail is draggable on any
-        # layer, not only the gimmick ones where whole-object moving is
-        # enabled. This is what lets a slider be lengthened without switching
-        # back to the tool that created it (see the identical branch above
-        # for "slider"/"spinner").
         existing = self._extendable_note_near_edge(event.position().x())
         if existing is not None:
             self._resizing_note = existing
@@ -956,21 +673,12 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
             event.accept()
             return
 
-        # Select mode, on top of something: drag it to a new time. A note is
-        # tried before a red line so a layer showing both never loses the
-        # object to the line under it.
         if self.move_enabled:
             grabbed_note = self._note_near_x(event.position().x(), y=event.position().y())
             grabbed_point = (
                 self._timing_point_near_x(event.position().x())
                 if grabbed_note is None and self.timing_edit_enabled else None
             )
-            # A press that is literally on the note's circle moves it, selected
-            # or not: that is what grabbing a thing means, and it costs the
-            # rubber band only the object's own area -- everything above and
-            # below the row still selects. `move_requires_selection` remains the
-            # rule off the body, so a drag started in the space beside a note
-            # still boxes rather than nudging whatever column it began in.
             on_body = grabbed_note is not None and self._press_is_on_note_body(
                 grabbed_note, event.position().x(), event.position().y())
             if self.move_requires_selection and not on_body and not (
@@ -983,11 +691,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
                 event.accept()
                 return
 
-        # A left click clears the selection before the drag rebuilds it, so a
-        # plain click with no drag deselects rather than silently keeping a
-        # selection the user has visibly moved on from. Ctrl adds the band to
-        # it instead, osu!'s rule -- and with the select tool Ctrl is free here,
-        # since its whole-millisecond meaning only matters where something lands.
         if event.modifiers() & Qt.ControlModifier:
             self._band_base = (set(self.selected), set(self.selected_timing_uids))
         else:
@@ -1006,15 +709,12 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
         selection untouched -- the same rule every editor uses, and the one that
         makes "select a run of barlines, then shift all of them" possible.
         """
-        # Whichever bar of a barline note was grabbed, the structure's centre is
-        # what moves -- see _gimmick_centre_near_x.
         if point is not None:
             point = self._gimmick_centre_near_x(x) or point
         in_selection = (
             note is not None and note.original_index in self.selected
             or point is not None and point.uid in self.selected_timing_uids
         )
-        # The object under the cursor alone, for a Ctrl+click that never drags.
         self._move_clicked = (note, point)
         if in_selection:
             self._move_note_uids = [n.uid for n in self.selected_notes()]
@@ -1023,24 +723,9 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
             self._move_note_uids = [note.uid] if note is not None else []
             self._move_point_uids = [point.uid] if point is not None else []
         self._move_origin = float(note.time if note is not None else point.time)
-        # A note belongs on the beat grid, so its drag snaps to it -- and so
-        # does a barline note, which is a note drawn out of red lines and is
-        # placed on the grid to begin with.
-        #
-        # A plain red line is not: a barline gimmick's whole vocabulary is
-        # millisecond offsets -- its restore lines sit +/-2ms from its centre --
-        # and snapping those to a 125ms division meant every nudge smaller than
-        # a beat rounded back to where it started, which reads as the drag doing
-        # nothing. Only the structure's centre snaps; nudging any other line off
-        # the grid by hand still works.
         self._move_snaps = note is not None or (
             point is not None and round(point.time) in self.gimmick_times
         )
-        # Always the current grid. An object on a grid the setting does not
-        # contain used to move along its own instead, so a 1/4 note dragged
-        # with 1/3 selected stepped in quarters and never reached a triplet --
-        # and changing the snap is how a mapper says where it should go
-        # (owner, 2026-10-24; 649 of one map's 1207 notes moved that way).
         self._move_anchor_time = self.time_for_x(x)
         self._move_delta = 0.0
         self.grabMouse()
@@ -1060,8 +745,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
             return
         wanted = self._move_origin + (self.time_for_x(x) - self._move_anchor_time)
         target = self.snap_ms(wanted) if self._move_snaps else round(wanted)
-        # Nothing may be dragged to a negative time; clamping the delta rather
-        # than each object keeps the structure's own shape intact.
         self._move_delta = max(-self._move_origin, target - self._move_origin)
         self.update()
 
@@ -1078,34 +761,13 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
         if delta and (note_uids or point_uids):
             self.objects_move_requested.emit(note_uids, point_uids, delta)
         elif fallback is not None:
-            # Never moved: this was a click with a placement tool held, so it
-            # means what it always meant.
             self.note_place_requested.emit(*fallback)
         elif note_uids or point_uids:
-            # A press on an object that never became a drag is a click, and a
-            # click selects it -- on every page. Without this, clicking a
-            # gimmick object did nothing at all: it could only be selected by
-            # dragging a band around it, so Delete had nothing to act on
-            # unless you knew that.
-            #
-            # The Editor page used to *clear* here instead, on the rule that a
-            # plain click deselects. That rule belongs to a click on empty
-            # space (see mouseReleaseEvent's rubber-band path, which still
-            # clears), and applying it to a click on the object itself is what
-            # made a note in the regular editor impossible to select the way
-            # one in a gimmick layer is -- same widget, same yellow
-            # `selected_note_pen`, opposite result from the same gesture.
-            # Only this branch is shared; `move_requires_selection` still
-            # governs what a press *off* the body grabs, so a drag started
-            # beside a note on a dense chart still boxes rather than nudging.
             grabbed = set(note_uids)
             indexes = {
                 note.original_index for note in self.notes if note.uid in grabbed
             }
             if toggle:
-                # Ctrl+click adds or removes the one object, so picking the
-                # K's out of `d kdd K d K` is three clicks. Not the grabbed
-                # uids: a press on a selected note grabbed the whole selection.
                 note, point = self._move_clicked
                 self.selected ^= {note.original_index} if note is not None else set()
                 self.selected_timing_uids ^= {point.uid} if point is not None else set()
@@ -1119,16 +781,11 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
         if self.drag_anchor_time is None: return
         a,b=sorted((self.drag_anchor_time,self.time_for_x(self.drag_mouse_x)))
         first,last=bisect_left(self.note_times,a),bisect_right(self.note_times,b)
-        # A split layer's band selects in the row it started in, so a run of
-        # fake sliders can be taken without the shinies a millisecond from
-        # them. Shift takes both.
         lower = self._selection_row()
         self.selected={
             n.original_index for n in self.notes[first:last]
             if lower is None or (round(n.time) in self.shiny_times) == lower
         }
-        # A layer that owns its red lines selects those too, and only the ones
-        # it owns: a line sitting on someone else's object is another layer's.
         if self.timing_edit_enabled:
             self.selected_timing_uids = {
                 point.uid
@@ -1166,12 +823,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
         if self.drag_anchor_time is not None:
             self.drag_mouse_x=event.position().x(); self._update_drag_selection()
             return
-        # Repaint on every move, whatever the tool. The hover *ghost* is only
-        # worth drawing for a placement tool, but draw_cursor_position writes
-        # the millisecond under the cursor in every one of them -- and with
-        # the repaint gated on the tool, that number only refreshed when
-        # something else happened to repaint the view, which in select mode
-        # meant clicking.
         self._hover_time = self.time_for_x(event.position().x())
         self._hover_y = event.position().y()
         self.update()
@@ -1220,10 +871,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
 
     def mouseReleaseEvent(self,event) -> None:
         if event.button() == Qt.RightButton:
-            # A right release only ever matters here as the end of a bar-scrub
-            # (see mousePressEvent above) -- it must never fall through to the
-            # generic release logic below, which would end whatever drag a
-            # left button is still holding open.
             self._bar_scrubbing = False
             event.accept()
             return
@@ -1235,12 +882,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
             tool = self._placing_tool
             start = self._placing_start_time
             end = max(start, self._placing_end_time if self._placing_end_time is not None else start)
-            # Combine the event's own modifiers with the global state, same
-            # as wheelEvent elsewhere in this class: the global state alone
-            # can be stale, and (for synthetic/test events especially) the
-            # event's own modifiers may be the only place Shift shows up.
-            # The event's own modifiers, never the cached global -- see
-            # `shift_is_held`. A tap of Shift used to stick.
             big = bool(event.modifiers() & Qt.ShiftModifier) or self.finisher
             self._placing_tool = None
             self._placing_start_time = None
@@ -1263,10 +904,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
             self.releaseMouse()
             start, end = sorted((self.drag_anchor_time, self.time_for_x(event.position().x())))
             if self.tool == "kiai":
-                # Snapped here rather than by the handler -- see
-                # SVEditorView.mouseReleaseEvent, which owns the same gesture
-                # in the Kiai and Sound Volume layer and for the same reason:
-                # only the view knows Ctrl means whole milliseconds.
                 start, end = self.snap_ms(start), self.snap_ms(end)
             self.drag_start_x = None
             self.drag_anchor_time = None
@@ -1274,14 +911,9 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
             self.timing_function_range_requested.emit(start, end)
             return
         self.auto_scroll_timer.stop(); self.releaseMouse()
-        # Click-to-seek is a Fancy-Arranger-timeline convenience; Editor-page
-        # views (symmetric) must not jump the shared playhead just because
-        # someone clicked inside them to select/place/inspect a note.
         if not self.editor_view and abs(event.position().x()-(self.drag_start_x or 0.0))<5:
             self.current_time=self.snap_ms(self.time_for_x(event.position().x())); self.seek_requested.emit(self.current_time)
         self.drag_start_x=None; self.drag_anchor_time=None; self._band_base=None; self.update()
-        # Previewing on every mouse-move would be far too expensive, so the
-        # expensive refresh is deferred until the drag actually ends.
         self.selection_finalized.emit(set(self.selected))
 
     def selected_notes(self) -> list:
@@ -1293,9 +925,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
 
     def keyPressEvent(self, event) -> None:
         if event.key() == Qt.Key_Escape:
-            # Only swallow Esc when it actually cleared something. With no
-            # selection it belongs to the window, which uses it to leave the
-            # editor for the song list.
             if self.selected or self.selected_timing_uids:
                 self.selected.clear()
                 self.selected_timing_uids.clear()
@@ -1307,9 +936,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
             return
 
         if event.key() in (Qt.Key_Delete, Qt.Key_Backspace):
-            # Editor-page views only. The shared Fancy Arranger timeline
-            # (symmetric=False) is a transform-selection surface, where
-            # Delete would destroy notes someone was only trying to arrange.
             self._delete_selection()
             event.accept()
             return
@@ -1342,10 +968,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
         if end_time <= start_time:
             return
 
-        # _tick_styles' heights are pixels at DESIGN_HEIGHT. Sized from the view
-        # for the same reason the note radii are: on the gimmick page's short
-        # bands a full-size tick growing in from each edge meets the one
-        # opposite, and the notes end up drawn on top of a solid grid.
         tick_scale = min(1.0, self.height() / self.DESIGN_HEIGHT)
         divisor = self.snap_divisor
         snap_points = self.snap_beat_points
@@ -1353,48 +975,19 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
             snap_points,
             start_time,
         )
-        # The walk below only moves forward, and the timing section it is in
-        # changes once or twice in a window -- but it used to binary-search the
-        # whole point list again for every single tick. Profiling one gimmick
-        # page frame caught 152 of those searches, 30 per grid draw. Hold the
-        # section until the walk reaches the next timing point instead.
-        #
-        # Conservative on purpose: an inherited point expires the section
-        # without changing which uninherited one is active, so that case costs
-        # a search that returns what we already had -- never a stale section.
         section_expires = -math.inf
 
-        # A gimmick map's "invisible note" points carry beat_length = 0.0001,
-        # which puts millions of sub-pixel ticks in one window -- a hard freeze,
-        # not a slow frame. Nothing this fine is visible anyway (see
-        # `_min_tick_spacing_px`), so it is not drawn.
         min_snap_length = (
             self.window_ms / max(1.0, float(self.width())) * self._min_tick_spacing_px
         )
 
-        # Collected per tick kind and stroked in one drawLines each, rather
-        # than setPen + drawLine per tick. Worth about half the raster call
-        # (1882 lines: 1.67ms one at a time, 0.89ms batched) and no more --
-        # the frame was never in the pen changes, it was in the walk below.
         batches: dict[str, list[QLine]] = {}
         tick_heights = {
             name: round(height * tick_scale)
             for name, (_pen, height) in self._tick_styles.items()
         }
 
-        # Floored with the same minimum: a million-BPM point makes snap_length
-        # small enough that the division below overflows to infinity, and
-        # int(inf) raises. Only the *starting* tick is affected, and the loop
-        # skips those sections whole anyway.
         snap_length = max(timing.beat_length / divisor, min_snap_length)
-        # The divisor actually drawn, coarsened per section so the grid stays
-        # legible instead of turning into fill. Measured on nbt-hwt's hidden
-        # anti-barline (a 12345 BPM wall): a 1/4 grid there is 1.15px apart,
-        # 1422 ticks a frame, 15.3ms of a 16.3ms chart paint against an 8.33ms
-        # budget -- and every one of those ticks lands on a pixel its
-        # neighbour already covered. Only ever a divisor *of* the setting, so
-        # what is drawn is a subset of the real grid rather than a different
-        # one.
         grid_divisor = divisor
 
         tick_time = (
@@ -1406,30 +999,17 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
             * snap_length
         )
 
-        # Everything below is per tick, and a heavy gimmick section still has
-        # ~470 of them per band after the coarsening above -- a band paint was
-        # 3.1ms, the grid most of it (tools/measure_wheel_seek.py --gimmick
-        # --from 117000 --profile, Nbt-Hwt's hidden anti-barline wall). So
-        # what only changes per *section* is worked out per section: which
-        # kind each position in the beat is, and the lines each kind draws
-        # into. Locals rather than attributes for the same reason.
         x_for_time = self.x_for_time
         right_edge = float(self.width() + 1)
         height = self.height()
         split_rows, symmetric = self.split_rows, self.symmetric
         kinds: list[tuple[list[QLine], int]] = []
-        # Every whole beat also gets a faint line the full height of the view,
-        # under the ticks, as in the approved mockup: the ticks stay where each
-        # layer wants them (edges, or the middle on a split layer) and the line
-        # is what the eye follows down through the notes. Identity, not a
-        # second lookup: `kinds` below hands out this very list for "beat".
         beat_lines = batches.setdefault("beat", [])
         full_beats: list[QLine] = []
 
         while tick_time <= end_time + snap_length:
             at = tick_time + 0.001
             if at >= section_expires:
-                # -inf is the walk's first section, not a red line it crossed.
                 crossed = section_expires != -math.inf
                 timing = active_timing(snap_points, at)
                 following = self._next_timing_time_after(tick_time)
@@ -1446,19 +1026,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
                     if lines is None:
                         lines = batches[kind] = []
                     kinds.append((lines, tick_heights[kind]))
-                # Restart the walk on this section's own red line. Carrying the
-                # previous section's phase across it drew every tick after an
-                # off-grid red line where the *old* timing said, not where a
-                # note snaps (`snap_time` anchors on the red line) -- and since
-                # the phase came from whichever section the window opened in,
-                # the grid after the line shifted as the view scrolled.
-                # Counted from the last tick drawn, not this one: this one has
-                # already overshot the red line, and starting from it skipped
-                # the section's own downbeat -- the white beat tick on the line.
-                # Only on a line actually crossed: the walk's first section is
-                # already phased on its own red line, and restarting there
-                # jumped a view opening before a map's first red line straight
-                # to it, so the grid to its left vanished.
                 section_snap = timing.beat_length / grid_divisor
                 if crossed and section_snap >= min_snap_length:
                     drawn = tick_time - snap_length
@@ -1475,33 +1042,13 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
                 continue
 
             lines, tick_height = kinds[round((tick_time - timing.time) / snap_length) % grid_divisor]
-            # Clamped to just off either edge before it reaches Qt: drawLine
-            # takes a C int, and one 0.00001 BPM section puts the tick after
-            # this one billions of pixels out. Handing that over raises
-            # OverflowError *inside* paintEvent, which aborts the whole frame --
-            # grid, notes and all -- and looks like the map vanishing.
-            #
-            # Drawn at `osu_snap_ms(tick_time)`, not at the exact fractional
-            # beat: objects snap to a whole millisecond and osu! takes that one
-            # *down* (see `osu_snap_ms`), so a grid drawn at the unrounded
-            # position sits up to a whole millisecond off the note it is meant
-            # to mark. The walk itself still steps by the exact `snap_length` --
-            # only the drawn position is snapped, never accumulated back into
-            # `tick_time`, which keeps the grid from drifting off its own beats
-            # across a long section.
             x = round(max(-1.0, min(right_edge, x_for_time(osu_snap_ms(tick_time)))))
             if lines is beat_lines:
                 full_beats.append(QLine(x, 0, x, height))
 
             if split_rows:
-                # Straddling the middle instead of growing in from the edges:
-                # this layer's objects are up against the top and bottom, and
-                # ticks there were drawn through them. See `_row_y`.
                 lines.append(QLine(x, baseline_y - tick_height // 2, x, baseline_y + tick_height // 2))
             elif symmetric:
-                # Notes alone stay centered on the baseline; ticks anchor to
-                # the view's top and bottom edges and grow inward, framing
-                # the notes rather than straddling the middle with them.
                 lines.append(QLine(x, 0, x, tick_height))
                 lines.append(QLine(x, height, x, height - tick_height))
             else:
@@ -1509,8 +1056,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
 
             tick_time += snap_length
 
-        # One stretched row per pen and span (`draw_vertical_lines`), in the
-        # order they were stroked before.
         for pen, lines in ((self.beat_line_pen, full_beats),
                            *((self._tick_styles[kind][0], lines) for kind, lines in batches.items())):
             spans: dict[tuple[int, int], list[int]] = {}
@@ -1556,12 +1101,7 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
             yield point, x, owned
 
     def _draw_timing_lines(self, painter: QPainter) -> None:
-        # Same two-places-at-once rule the dragged notes follow: a line being
-        # moved is drawn at its destination, and faintly where it came from.
         moving = set(self._move_point_uids) if self._move_origin is not None else frozenset()
-        # Labels are spaced the same way the SV editor spaces its own: a
-        # barline gimmick stacks thousands of lines in one window, and a number
-        # beside each of them is a solid grey block.
         last_label_x = -1e9
         for point, x, owned in self._visible_timing_points():
             if point.uid in moving:
@@ -1646,11 +1186,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
         if event.button() != Qt.LeftButton:
             super().mouseDoubleClickEvent(event)
             return
-        # The object before the line under it, the same order mousePressEvent
-        # resolves a grab in: on layer 2 the fake slider and the red line that
-        # squashes it are a millisecond apart, which is one pixel column at any
-        # zoom the layer is readable at, and the line is the half you did not
-        # click on.
         if self.note_length_dialog_enabled:
             note = self._note_near_x(event.position().x(), y=event.position().y())
             if note is not None and note.length is not None:
@@ -1684,10 +1219,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
         start_time = self.current_time - self.window_ms / 2
         end_time = self.current_time + self.window_ms / 2
 
-        # Only visit notes inside the visible window instead of scanning the
-        # complete beatmap on every audio-position update. Widened on the left
-        # by the longest slider/spinner duration so a long note whose start
-        # has scrolled off-screen still gets drawn while its end is visible.
         first_visible = bisect_left(self.note_times, start_time - self._max_extend_ms)
         after_last_visible = bisect_right(self.note_times, end_time)
 
@@ -1699,24 +1230,15 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
             painter.setPen(QPen(QColor(220,225,235,70),1)); painter.drawRect(QRectF(left,top,width,bottom-top-1))
         painter.setRenderHint(QPainter.Antialiasing, True)
 
-        # Notes being dragged are drawn where they are *going*, with a
-        # translucent copy left where they came from -- see _draw_move_ghost.
-        # Without the preview, a drag showed the object standing still and only
-        # a marker line moving, so there was nothing to line the object up with.
         moving_notes = set(self._move_note_uids) if self._move_origin is not None else frozenset()
 
         for note in self.notes[first_visible:after_last_visible]:
             x = self.x_for_time(note.time)
-            # A dragged note is previewed at its destination, so its body (a
-            # slider bar, a spinner band) has to travel with its head.
             shift = 0.0
             if note.uid in moving_notes:
                 self._draw_move_ghost(painter, note, x, baseline_y, normal_note_radius, finisher_note_radius)
                 shift = self._move_delta
                 x = self.x_for_time(note.time + shift)
-            # Spinners always render at the finisher/"big note" size,
-            # independent of the finisher hitsound bit -- a plain visual
-            # convention for this app, not a gameplay difference.
             radius = (
                 finisher_note_radius
                 if (note.is_finisher or note.is_spinner)
@@ -1727,17 +1249,11 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
             note_pen = self.selected_note_pen if note.original_index in self.selected else self.normal_note_pen
 
             if note.is_spinner:
-                # A spinner is a duration, but only its start had any visual
-                # weight, so where it *ended* was invisible unless you dragged
-                # its edge and watched the ghost. Grey band from start to end,
-                # with a cap at each edge.
                 spinner_end = self._note_end_time(note)
                 if spinner_end is not None and spinner_end > note.time:
                     end_x = self.x_for_time(spinner_end + shift)
                     band = QRectF(x, note_center_y - radius * 0.5, end_x - x, radius)
                     painter.setBrush(self.spinner_band_brush)
-                    # Selected, the band is outlined as well as the head: the
-                    # whole duration is what a click selects.
                     painter.setPen(note_pen if note.original_index in self.selected else Qt.NoPen)
                     painter.drawRoundedRect(band, radius * 0.25, radius * 0.25)
                     painter.setPen(self.spinner_edge_pen)
@@ -1757,25 +1273,11 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
                         painter.drawEllipse(QPointF(x, note_center_y), radius, radius)
                     continue
 
-            # A fake slider is a head and nothing else here. It has no body to
-            # cap -- its end precedes its start, or trails it by a rounding
-            # artefact -- but `_draw_skinned_roll_body` stamps `taiko-roll-end`
-            # at `body_end` whether or not a track got drawn, so every fake
-            # slider in the editor wore a cap butted against its own head. The
-            # scrolling body belongs to the gameplay preview, which draws the
-            # extent to scale; this view has no room to say anything but where
-            # the object is.
             if note.is_slider and not is_fake_slider(note):
                 end_time = self._note_end_time(note)
                 end_x = x
                 if end_time is not None and end_time > note.time:
                     end_x = self.x_for_time(end_time + shift)
-                # A drumroll is `taikohitcircle` + `taiko-roll-middle` +
-                # `taiko-roll-end`, here as well as in the gameplay preview: the
-                # skin is meant to reach every view that draws a note, and a
-                # timeline that drew its own bar beside a skinned head was the
-                # one place the two disagreed. The head itself is drawn by the
-                # shared call below, so this is the body and its cap.
                 if not self._draw_skinned_roll_body(
                     painter, x, end_x, note_center_y, radius
                 ) and end_x > x:
@@ -1784,9 +1286,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
                     painter.setPen(Qt.NoPen)
                     painter.drawRoundedRect(bar, radius * 0.4, radius * 0.4)
 
-            # Semi-transparent fill keeps the snap grid visible through notes;
-            # with a skin loaded that alpha becomes painter opacity so the art
-            # stays see-through too. See draw_note_sprite.
             draw_note_sprite(
                 painter,
                 self.shiny_brush if shiny
@@ -1801,8 +1300,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
                 selected=note.original_index in self.selected,
             )
             if note.is_nan_slider:
-                # Invisible in osu! and the gameplay preview; marked here so
-                # it can be found and edited.
                 painter.save()
                 font = QFont(painter.font())
                 font.setPixelSize(max(6, round(radius * 0.6)))
@@ -1853,9 +1350,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
         painter.save()
         painter.setFont(font)
         painter.setPen(QColor(220, 225, 235, 160))
-        # The step is from the average spacing, so a burst denser than the
-        # view's average can still crowd, and a shiny's fake sliders share
-        # the note's x: a label that would touch the one before it is skipped.
         right = -math.inf
         for index in range(first, last):
             note = self.notes[index]
@@ -1903,7 +1397,7 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
         dx = self.x_for_time(note.time) - x
         dy = centre_y - y
         if note.is_spinner and self._on_spinner_band(note, x) and abs(dy) <= radius * 0.5:
-            return True  # the band, the same rect the painter draws
+            return True
         return dx * dx + dy * dy <= radius * radius
 
     def _row_y(self, baseline_y: float, lower: bool) -> float:
@@ -1931,8 +1425,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
         radius = finisher_radius if (note.is_finisher or note.is_spinner) else normal_radius
         shiny = self.split_rows and round(note.time) in self.shiny_times
         if note.is_spinner:
-            # Its own art, faded, as the placement ghost draws it. Through the
-            # brush below it came out a yellow drumroll head.
             pixmap = spinner_pixmap()
             if not pixmap.isNull():
                 centre_y = self.note_center_y(note, baseline_y, radius)
@@ -1987,9 +1479,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
         painter.drawEllipse(QPointF(x1, note_center_y), radius, radius)
 
     def _draw_placement_ghost(self, painter: QPainter, baseline_y: int, normal_radius: float, finisher_radius: float) -> None:
-        # Paint time, so there is no event to read: the live hardware state
-        # rather than Qt's cached one, or a stale Shift bit draws every
-        # ghost at finisher size. See `shift_is_held`.
         shift_held = shift_is_held() or self.finisher
 
         if self._placing_tool in ("slider", "spinner") and self._placing_start_time is not None:
@@ -2006,17 +1495,11 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
                 note.time, self._resize_new_end_time, note.is_finisher,
             )
             return
-        # "regular" is the fake slider layer's own tool -- it writes a shape
-        # rather than a note, so it previews through _draw_layer_ghost below.
-        # Without it here the one tool whose whole output is a drawn object was
-        # the one tool that showed nothing under the cursor.
         if self.tool not in ("don", "kat", "regular", "shiny", "multi", "slider", "spinner") or self._hover_time is None:
             return
 
         snapped = self.snap_ms(self._hover_time)
         x = self.x_for_time(snapped)
-        # "multi" places a run either side of the click, so its own x can be off
-        # screen while the run is not; it does its own bounds check per ghost.
         if self.tool != "multi" and (x < -60 or x > self.width() + 60):
             return
 
@@ -2032,12 +1515,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
         note_center_y = baseline_y if self.symmetric else baseline_y - radius
 
         if self.ghost_style != "note" and self.tool in ("don", "kat", "regular", "shiny"):
-            # Don is the small variant and Kat the big one in both layers, the
-            # way the finisher bit decides size in a normal chart -- here the
-            # tool decides it, since these structures carry no hitsound of their
-            # own until they are written. A plain fake slider and a shiny have
-            # no such pair, so Shift picks their size the same way it does for a
-            # Don or Kat in a normal chart -- see gimmick_session.fake_slider.
             shift_sizes = shift_held and self.tool in ("regular", "shiny")
             self._draw_layer_ghost(
                 painter, x, baseline_y,
@@ -2087,7 +1564,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
         position = start
         while position <= end:
             x = self.x_for_time(snapped + position + offset)
-            # Per ghost, because a long run reaches well past both edges.
             if -60 <= x <= self.width() + 60:
                 if self.ghost_style != "note":
                     self._draw_layer_ghost(painter, x, baseline_y, radius)
@@ -2109,10 +1585,6 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
           writes and a circle would promise a note that is not there. Kat's
           three mirrored pairs make it the wider bar to Don's one.
         """
-        # A shiny previews white and on the lower row, which is exactly where it
-        # will be drawn once written -- the two tools in this layer place the
-        # same shape a millisecond apart, so the row is the only thing under the
-        # cursor that says which one is about to happen.
         shiny = self.tool == "shiny"
         painter.setBrush(self.ghost_shiny_brush if shiny else self.ghost_slider_brush)
         painter.setPen(self.ghost_pen)
@@ -2124,18 +1596,9 @@ class TimelineGameplay(TimeAxisMixin, QWidget):
         painter.drawRect(QRectF(x - half_width, baseline_y - radius, half_width * 2, radius * 2))
 
 
-# Minimum horizontal gap between two SV value labels on the graph. A generated
-# sweep can put hundreds of points in one screen; labelling every one is both
-# unreadable and a drawText per point per frame.
 SV_LABEL_MIN_SPACING_PX = 46.0
 
 
-# The editor timeline's own finisher ratio: a normal note is 75% of a big one.
-# Deliberately not the ruleset's 1.538x (which is 65%) -- see
-# `TimelineGameplay.note_radii`. Between the two: far enough apart that a
-# finisher reads as one at a glance, close enough that the normal note does not
-# have to shrink for it. The gameplay preview and the gimmick bands are
-# unaffected and keep the ruleset's own number.
 EDITOR_STRONG_SCALE = 1.0 / 0.75
 
 
@@ -2151,8 +1614,6 @@ def timeline_bar_data(document, duration_ms: int):
     kiai = kiai_ranges(document, duration)
     bookmarks, preview_time = editor_timeline_metadata(document)
     markers = [(round(point.time), point.uninherited) for point in document.timing_points]
-    # Grouped once per edit, not per frame: a gimmick map carries tens of
-    # thousands of points and the bar repaints on every clock tick.
     groups: dict[int, set] = {}
     for time_ms, uninherited in markers:
         groups.setdefault(time_ms, set()).add(uninherited)
@@ -2165,9 +1626,6 @@ def timeline_bar_data(document, duration_ms: int):
 
 class TimingOverviewBar(QWidget):
     seek_requested = Signal(int)
-    # "add", "remove" or "reset", from the bookmark toolbar that floats over
-    # the bar's left end while it is hovered, as osu!'s editor has it (owner,
-    # 2026-11-04). Previous and next are seeks, so the bar does those itself.
     bookmark_requested = Signal(str)
     def __init__(self) -> None:
         super().__init__()
@@ -2175,22 +1633,9 @@ class TimingOverviewBar(QWidget):
         self.duration_ms=1; self.current_time=0; self.viewport_start=0; self.viewport_end=0
         self.kiai=[]; self.timing_markers=[]; self._marker_kinds=[]; self.bookmarks=[]; self.preview_time=None; self.dragging=False
         self._marker_cache_key=None; self._marker_lines=[]; self._last_seek_ms=None
-        # Everything but the playhead, the viewport box and the preview line is
-        # fixed for the life of a document, so it is painted once into a pixmap
-        # rather than 120 times a second. Same idiom as DensityOverview below.
         self.static_layer=QPixmap(); self.static_layer_dirty=True
-        # Two sources say how long the bar is: the document (its last object,
-        # via timeline_bar_data) and the decoded track (set_duration). They
-        # differ -- 170343 against 170793ms on can you hear my voice -- and each
-        # used to overwrite the other, so every edit squeezed the bar to the
-        # document's length and the info timer stretched it back: dragging a
-        # green line made every marker jump sideways and back on each step.
-        # Both are kept and the longer one drawn.
         self._document_ms=1; self._media_ms=0
         self.setFixedHeight(28); self.setCursor(Qt.PointingHandCursor)
-        # The static layer covers every pixel, so nothing under the bar needs
-        # painting: without this each frame repainted the window's whole
-        # parent chain beneath its strip (2026-11-04).
         self.setAttribute(Qt.WA_OpaquePaintEvent, True)
     def load_document(self,document,duration_ms:int)->None:
         self.apply_document_data(timeline_bar_data(document,duration_ms))
@@ -2209,11 +1654,6 @@ class TimingOverviewBar(QWidget):
         self.update()
 
     def set_duration(self,value:int)->None:
-        # Guarded on an actual change, like DensityOverview's. The duration is
-        # re-asserted by the timeline info refresh many times a second, and
-        # dirtying the static layer each time rebuilt ~1150 marker lines for a
-        # value that had not moved -- which is exactly the cost that layer
-        # exists to avoid.
         if value<=0:return
         self._media_ms=value
         duration=max(self._document_ms,value)
@@ -2257,8 +1697,6 @@ class TimingOverviewBar(QWidget):
             self._marker_cache_key=key;self._marker_lines=sorted(columns.items())
         return self._marker_lines
     def mousePressEvent(self,event)->None:
-        # Cleared first so a second click on the same pixel still seeks:
-        # playback has moved on since, so it is a real request to go back.
         if event.button()==Qt.LeftButton:self.dragging=True;self._last_seek_ms=None;self._seek(event.position().x())
     def mouseMoveEvent(self,event)->None:
         if self.dragging:self._seek(event.position().x())
@@ -2266,8 +1704,6 @@ class TimingOverviewBar(QWidget):
         if self.dragging:self._seek(event.position().x())
         self.dragging=False
     def seek_bookmark(self,forward:bool)->None:
-        # 1ms of slack: a seek lands on a whole millisecond, and the playhead
-        # sitting on a bookmark must step past it, not back onto it.
         if forward:target=min((b for b in self.bookmarks if b>self.current_time+1),default=None)
         else:target=max((b for b in self.bookmarks if b<self.current_time-1),default=None)
         if target is not None:self._last_seek_ms=None;self.seek_requested.emit(target)
@@ -2292,7 +1728,6 @@ class TimingOverviewBar(QWidget):
                 ("✕ "+tr("MainWindow","Reset"),tr("MainWindow","Remove every bookmark"),lambda:self.bookmark_requested.emit("reset"))):
                 button=QPushButton(text,bar);button.setToolTip(tip);button.setCursor(Qt.PointingHandCursor)
                 button.setFocusPolicy(Qt.NoFocus);button.clicked.connect(act);row.addWidget(button)
-                # + and - are one thin glyph each, and at the row's size they read as dots.
                 button.setProperty("glyph",len(text)==1)
             bar.installEventFilter(self);bar.adjustSize();bar.hide()
             self._toolbar=bar
@@ -2302,10 +1737,6 @@ class TimingOverviewBar(QWidget):
         if toolbar.parentWidget() is not self.window():toolbar.setParent(self.window())
         toolbar.move(self.mapTo(self.window(),QPoint(0,-toolbar.height())));toolbar.show();toolbar.raise_()
     def _hide_toolbar_unless_hovered(self)->None:
-        # Gone the moment the cursor leaves both (owner, 2026-11-04). The row
-        # sits flush on the bar, so crossing from one to the other never
-        # passes through neither; read from the cursor, because underMouse()
-        # is not yet updated while a Leave is being delivered.
         if self._toolbar is None:return
         pos=QCursor.pos()
         if not any(QRect(w.mapToGlobal(QPoint(0,0)),w.size()).contains(pos) for w in (self,self._toolbar)):self._toolbar.hide()
@@ -2318,9 +1749,6 @@ class TimingOverviewBar(QWidget):
     def leaveEvent(self,event)->None:
         self._hide_toolbar_unless_hovered();super().leaveEvent(event)
     def hideEvent(self,event)->None:
-        # The row is the window's child, not the bar's, so leaving the page
-        # (to song select) hid the bar under the cursor with no Leave and left
-        # the row floating over the next page.
         if self._toolbar is not None:self._toolbar.hide()
         super().hideEvent(event)
     def resizeEvent(self,event)->None:
@@ -2345,8 +1773,6 @@ class TimingOverviewBar(QWidget):
             painter.fillRect(QRectF(x,kiai_top,w,kiai_height),QColor(255,170,0,82))
         painter.setPen(QPen(theme.screen_rgba(255,255,255,190),1));painter.drawLine(0,center,self.width(),center)
         colors={"yellow":QColor("#ffd400"),"red":QColor("#ff4545"),"green":QColor("#45d65a")}
-        # Grouped by colour so the pen is set three times instead of once per
-        # marker: setPen was measured at the same call count as drawLine.
         for kind,color in colors.items():
             painter.setPen(QPen(color,1))
             for x,marker_kind in self._marker_line_positions():
@@ -2356,7 +1782,6 @@ class TimingOverviewBar(QWidget):
             x=round(bookmark/self.duration_ms*self.width());painter.drawLine(x,center+1,x,self.height()-2)
         painter.end();self.static_layer=layer;self.static_layer_dirty=False
     def paintEvent(self,event)->None:
-        # A restyle (a theme switch) clears it again; see paint_view_ground.
         if not self.testAttribute(Qt.WA_OpaquePaintEvent):self.setAttribute(Qt.WA_OpaquePaintEvent,True)
         if self.static_layer_dirty or self.static_layer.size()!=self.size():self._rebuild_static_layer()
         painter=QPainter(self);painter.drawPixmap(0,0,self.static_layer)
@@ -2370,12 +1795,6 @@ class TimingOverviewBar(QWidget):
         x=round(self.current_time/self.duration_ms*self.width());painter.setPen(QPen(theme.screen("#ffffff"),1));painter.drawLine(x,0,x,self.height())
 
 
-# The density histogram (owner, 2026-10-08): one bar per 1% of the song, each
-# as tall as its note rate against a fixed ceiling -- DENSITY_FULL_NOTES in
-# DENSITY_FULL_BEATS beats of the chart's most common BPM, a 1/4 stream. Read
-# against the chart's own tempo rather than against its busiest bar, so a
-# chart with one dense burst no longer draws everything else as nothing, and
-# a gimmick's 60000 BPM line cannot set the scale.
 DENSITY_BARS = 100
 
 
@@ -2430,8 +1849,6 @@ class DensityOverview(QWidget):
         if value==self._last_seek_ms:return
         self._last_seek_ms=value;self.seek_requested.emit(value)
     def mousePressEvent(self,event)->None:
-        # Cleared first so a second click on the same pixel still seeks:
-        # playback has moved on since, so it is a real request to go back.
         if event.button()==Qt.LeftButton:self.dragging=True;self._last_seek_ms=None;self._seek(event.position().x())
     def mouseMoveEvent(self,event)->None:
         if self.dragging:self._seek(event.position().x())
@@ -2444,14 +1861,8 @@ class DensityOverview(QWidget):
     def _rebuild_static_layer(self)->None:
         if self.width()<=0 or self.height()<=0:return
         layer=QPixmap(self.size()); layer.fill(theme.screen("#000000")); painter=QPainter(layer); painter.setPen(Qt.NoPen)
-        # One gradient over the whole height in the theme's focus colour, faint
-        # at the foot and bright at the top, so a denser bar reaches further up
-        # it (owner, 2026-10-12). It was a fixed white-to-yellow in every theme;
-        # mixing two of a theme's colours went muddy where they are far apart
-        # (taiko's red into blue).
         fill=QLinearGradient(0,self.height(),0,0)
         top=theme.color("#ff66aa"); foot=QColor(top); foot.setAlpha(60)
-        # Lightened only on a dark lane: on NSO's pink it washed out.
         fill.setColorAt(0.0,foot); fill.setColorAt(1.0,top if theme.has_screens() else top.lighter(118))
         for start,end,level in self.windows:
             if not level:continue
@@ -2508,44 +1919,19 @@ class EditorViewFrame(QWidget):
     """
 
     closed = Signal(object)
-    # (frame, -1 up / +1 down). Two buttons rather than one, because a single
-    # glyph cannot say which way -- and a drag handle would have to fight the
-    # views underneath it, every one of which already drags.
     move_requested = Signal(object, int)
-    # (frame, where the pointer is, global). The header *is* a handle after
-    # all: it is the one part of a view that does not drag notes. Pressed and
-    # carried past the system's drag distance, the owner starts a ReorderDrag.
     drag_started = Signal(object, object)
 
     HEADER_WIDTH = 148
-    # The frame's own sheet is selector-less, so it reaches every descendant:
-    # each rule below names its own border to undo that.
-    #
-    # Edge to edge since 2026-10-07: square, with one divider under each view
-    # and no gap between them, so the page's backdrop shows only where View
-    # opacity lets it. It used to show in a strip between every pair of views.
     FRAME_STYLE = "background: {ground}; border: 0; border-bottom: 1px solid #303947; border-radius: 0;"
-    # The approved mockup's focused lane: a 2px rim in the theme's focus colour
-    # rather than a 1px one in a muted shade of it, which beside the other
-    # lanes' 1px #303947 read as no difference at all.
-    # The 2px rim is drawn *over* the view by `_FrameOverlay`, so it can carry
-    # the song list's running lights -- and so focusing a view changes nothing
-    # about its box. It used to inset the lane by 2px a side, which narrowed
-    # it by 4px and slid every snap tick off-centre (owner, 2026-10-08).
-    # How far the other views fade while one is focused (owner, 2026-10-08):
-    # a wash of the page's own ground over them, not View opacity, which is
-    # how much of the map shows through and stays as set.
     UNFOCUSED_WASH = 0.45
     HEADER_STYLE = "QWidget#viewHeader { border: 0; border-right: 1px solid #303947; border-radius: 0; }"
-    # The song select's selection: a pink rim at the left edge and a tint.
     FOCUSED_HEADER_STYLE = (
         "QWidget#viewHeader { border: 0; border-left: 3px solid #ff66aa;"
         " border-right: 1px solid #303947; border-radius: 0;"
         " background: qlineargradient(x1:0, y1:0, x2:1, y2:0,"
         " stop:0 rgba(255,102,170,46), stop:0.7 rgba(255,102,170,10)); }"
     )
-    # Under a theme with light screens (NSO) the header is chrome, not lane:
-    # a box in the chrome's own ground, or its pink name sat on pink.
     SCREEN_HEADER_STYLE = (
         "QWidget#viewHeader { border: 0; border-right: 1px solid #303947; border-radius: 0;"
         " background: #1b212b; }"
@@ -2565,10 +1951,6 @@ class EditorViewFrame(QWidget):
         self.content: QWidget | None = None
 
         self.setStyleSheet(self._frame_style())
-        # A plain QWidget does not paint its own sheet: without this the rim
-        # above was never drawn, focused or not, and nothing marked the view
-        # the tool row acts on but the header's left edge. Its content paints
-        # opaque (WA_OpaquePaintEvent), so this costs nothing per frame.
         self.setAttribute(Qt.WA_StyledBackground, True)
 
         layout = QHBoxLayout(self)
@@ -2584,26 +1966,15 @@ class EditorViewFrame(QWidget):
         header.setContentsMargins(10, 5 if compact else 7, 6, 4 if compact else 6)
         header.setSpacing(1)
 
-        # A gimmick layer's name already says what it is ("SV (barlines)"),
-        # so only the Editor page's views, named by difficulty, get a kind.
         self.kind_label = QLabel("" if compact else view_type_caption(view_type).upper())
         self.kind_label.setStyleSheet(self._caption_style(False))
         header.addWidget(self.kind_label)
-        # Hidden once parented, never shown here: setVisible(True) on a label
-        # with no parent yet makes it a top-level window of its own, which
-        # flashed on screen and hung test_gimmick_editor's setUp.
         self.kind_label.setHidden(not self.kind_label.text())
 
-        # Wrapped, not elided: two lines fit in the shortest view, and
-        # "The Pharaoh's C..." cut off the part that told two apart.
         self.difficulty_name_label = QLabel()
         self.difficulty_name_label.setTextFormat(Qt.PlainText)
         self.difficulty_name_label.setWordWrap(True)
         self.difficulty_name_label.setStyleSheet(self._name_style(False))
-        # Word wrap only breaks at spaces, so a one-word name wider than the
-        # header ("worldwidesuperstar") ran under the view beside it instead.
-        # Under a stylesheet font() still reports the base weight, so the
-        # measure is a bold copy -- the weight the label is drawn in.
         bold = QFont(self.difficulty_name_label.font())
         bold.setBold(True)
         room = self.HEADER_WIDTH - header.contentsMargins().left() - header.contentsMargins().right()
@@ -2612,8 +1983,6 @@ class EditorViewFrame(QWidget):
         header.addWidget(self.difficulty_name_label)
         header.addStretch(1)
 
-        # Quiet until wanted: shown while the pointer is over this view, and
-        # always while it is locked, so a locked view says so.
         self.controls = QWidget()
         self.controls.setStyleSheet("border: 0; background: transparent;")
         controls = QHBoxLayout(self.controls)
@@ -2639,15 +2008,12 @@ class EditorViewFrame(QWidget):
         self.lock_button.setCheckable(True)
         self.lock_button.setToolTip(tr("MainWindow", "Lock view (read-only)"))
         self.lock_button.toggled.connect(self._set_locked)
-        # In the order the row reads: move it, freeze it, get rid of it.
         for button in (self.move_up_button, self.move_down_button, self.lock_button, self.close_button):
             button.setFocusPolicy(Qt.NoFocus)
             button.setStyleSheet(chrome_button_style)
             controls.addWidget(button)
         controls.addStretch(1)
         header.addWidget(self.controls)
-        # Their room kept while hidden: shown on hover, they took it from a
-        # long wrapped name and pushed it down under the pointer.
         policy = self.controls.sizePolicy()
         policy.setRetainSizeWhenHidden(True)
         self.controls.setSizePolicy(policy)
@@ -2658,8 +2024,6 @@ class EditorViewFrame(QWidget):
         self._content_layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(self._content_layout, 1)
         tick_while_shown(self, self._repaint_rim)
-        # The labels take no clicks, so a press on them reaches the header.
-        # The buttons take theirs, and keep the arrow.
         self.header.setCursor(Qt.OpenHandCursor)
         for button in self.controls.findChildren(QPushButton):
             button.setCursor(Qt.ArrowCursor)
@@ -2674,11 +2038,6 @@ class EditorViewFrame(QWidget):
         kind = event.type()
         if kind == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
             self._drag_from = event.globalPosition().toPoint()
-            # A click on the handle selects the view as a click inside it
-            # does (owner, 2026-10-17): through Qt's focus, which is what
-            # rims the frame and swaps the tool row.
-            # Consumed: left to propagate, it reached the page under the views,
-            # whose press is "let go of the focused view".
             if self.content is not None:
                 self.content.setFocus(Qt.MouseFocusReason)
                 return True
@@ -2697,8 +2056,6 @@ class EditorViewFrame(QWidget):
         return QRegion(outer).subtracted(QRegion(outer.adjusted(2, 2, -2, -2)))
 
     def _repaint_rim(self) -> None:
-        # The rim only: the lanes under it are repainted by the playhead, and
-        # a frame-wide update here would repaint them all a second time.
         if self.focused:
             self._overlay.update(self._rim_region())
 
@@ -2707,7 +2064,6 @@ class EditorViewFrame(QWidget):
         self._overlay.setGeometry(self.rect())
 
     def _show_overlay(self) -> None:
-        # Hidden when it has nothing to draw, so an ordinary view pays nothing.
         self._overlay.setVisible(self.focused or self.dimmed)
         self._overlay.raise_()
         self._overlay.update()
@@ -2724,9 +2080,6 @@ class EditorViewFrame(QWidget):
             self._show_overlay()
 
     def showEvent(self, event) -> None:
-        # Measured after polish (and after parenting, which is what makes the
-        # app-wide sheet apply): a typed width once left the glyphs negative
-        # room and Qt drew nothing.
         super().showEvent(event)
         equalize_button_widths((
             self.close_button, self.move_up_button, self.move_down_button,
@@ -2749,7 +2102,6 @@ class EditorViewFrame(QWidget):
         self.focused = focused
         self.header.setStyleSheet(self._header_style())
         self._show_overlay()
-        # The caption names what is focused, in the accent, as in the mockup.
         self.kind_label.setStyleSheet(self._caption_style(focused))
         self.difficulty_name_label.setStyleSheet(self._name_style(focused))
 
@@ -2778,14 +2130,13 @@ class EditorViewFrame(QWidget):
         return f"color: {colour}; font-size: 10px; font-weight: 700; border: 0; background: transparent;"
 
     def _name_style(self, focused: bool) -> str:
-        # A gimmick layer has no caption, so there the name carries the mark.
         colour = "#ff9dcc" if focused and self.compact else ("#e8edf3" if self.compact else ACCENT_PINK)
         return f"color: {colour}; font-weight: 700; border: 0; background: transparent;"
 
     def set_content(self, widget: QWidget) -> None:
         self.content = widget
         self._content_layout.addWidget(widget)
-        self._overlay.raise_()  # a child added later stacks above it
+        self._overlay.raise_()
 
     def _set_locked(self, locked: bool) -> None:
         self.locked = locked

@@ -118,68 +118,16 @@ from ui.sv_editor import (
 PLAYFIELD_WIDTH = 512
 PLAYFIELD_HEIGHT = 384
 
-# Ported from osu!(lazer)'s InterpolatingFramedClock.ProcessFrame: every
-# *rendered frame* (not every sparse backend report) the displayed clock is
-# nudged 1/8 of the way toward the source clock, or snapped to it outright if
-# the two have drifted more than AllowableErrorMilliseconds apart. Blending
-# every frame instead of only at report time is what makes the correction
-# invisible; osu!'s own numbers for both constants are kept rather than
-# re-tuned, since they were already chosen for this exact smoothing problem.
-#
-# The blend is an exponential decay toward the source rather than a fixed
-# fraction per frame, matching what upstream does now:
-#
-#     currentTime = Interpolation.DampContinuously(
-#         currentTime, framedSourceClock.CurrentTime,
-#         DriftRecoveryHalfLife, realtimeClock.ElapsedFrameTime);
-#
-# A fixed 1/8 per frame (which this port used first, from an older revision)
-# makes the correction speed depend on the frame rate -- the same drift is
-# absorbed twice as fast at 120fps as at 60fps. Halving the remaining error
-# every DRIFT_RECOVERY_HALF_LIFE_MS of *real* time does not care.
-#
-# The tolerance is multiplied by the playback rate at the point of use, which
-# the first version of this port left out. Upstream does it -- `withinAllowable
-# Error = Math.Abs(...) <= AllowableErrorMilliseconds * Rate` -- and the reason
-# is in its own doc comment: the constant is a budget in *real* time, so it has
-# to be converted into the song time the comparison is made in. Unscaled, 33ms
-# of song is 33ms of real drift at 1.0x but 133ms of it at 0.25x, so the one
-# speed that most needs a tight playhead got the loosest tolerance of all.
 DRIFT_RECOVERY_HALF_LIFE_MS = 80.0
 POSITION_ALLOWABLE_ERROR_MS = 1000.0 / 60.0 * 2.0
 
-# The song-folder scan runs on the UI thread, sliced by time rather than by a
-# file count: one frame's worth of work per timer tick, so a folder with a few
-# fast files and one with thousands of slow ones both stay responsive.
-# Placeholder the timeline info line is split on, so the unchanging halves
-# either side of the playhead position can be built once and reused. A NUL
-# cannot occur in any translated label, which is the whole requirement.
 _INFO_POSITION_SLOT = chr(0)
 
-# Tool buttons are a dense row of many small targets, not the app's ordinary
-# call-to-action buttons, so they do not take the app-wide 8px/16px padding.
-# The vertical half of that was doing nothing but fighting TOOL_BUTTON_HEIGHT,
-# which is already fixed, while the horizontal half widened every button in a
-# row that has to fit ten of them plus a caption. The Editor and SV rows were
-# silently keeping the app-wide value while the gimmick rows overrode it, so
-# the three never matched.
-#
-# Only the properties named here are overridden: a leaf widget's own
-# QPushButton{} rule leaves the inherited pink background, hover and checked
-# states alone, which is why this is set per button rather than by restyling.
-# Measured, not chosen: at the app-wide 8px/16px an Editor tool row is 32px
-# tall and 477px wide; these bring it to 26x429 without the labels getting
-# cramped. The gimmick rows stay strictly smaller than the Editor row -- they
-# carry up to ten tools plus Config, and one shared size would either overflow
-# that row or bloat this one.
 TOOL_BUTTON_STYLE = "QPushButton { padding: 5px 12px; font-size: 12px; }"
 GIMMICK_TOOL_BUTTON_STYLE = "QPushButton { padding: 3px 9px; font-size: 11px; }"
 
-# page_stack / page_button_group indices.
 PAGE_LIBRARY, PAGE_EDITOR, PAGE_GIMMICK, PAGE_FANCY, PAGE_MISC = 0, 1, 2, 3, 4
 
-# Points added to the system UI font. Applied to the QApplication font so it
-# reaches dialogs and honours DPI scaling, unlike a stylesheet pixel size.
 UI_FONT_POINT_BOOST = 2.0
 
 
@@ -199,16 +147,10 @@ def resolve_song_asset(song_folder: Path, raw_name: str, allowed_suffixes: set[s
     if candidate.suffix.lower() not in allowed_suffixes:
         raise ValueError(f"Unsupported beatmap asset type: {candidate.suffix}")
     if not candidate.exists():
-        # osu! on Windows ignores case, and plenty of maps name their audio
-        # in a case the file does not have; a case-sensitive filesystem would
-        # refuse to open them.
         return resolve_ci(candidate.parent, candidate.name) or candidate
     return candidate
 
 
-# The UI face, from the mockups the owner approved: Exo 2, the face osu! grew
-# up with. Bundled (SIL OFL) rather than asked of the system, which usually does
-# not have it. It has no kana, so Japanese falls to the system's own faces.
 UI_FONT_FILE = Path("assets/fonts/Exo2-VariableFont_wght.ttf")
 UI_FONT_FAMILY = "Exo 2"
 UI_FONT_FALLBACKS = ("Yu Gothic UI", "Meiryo", "Segoe UI")
@@ -250,24 +192,15 @@ def apply_ui_font() -> None:
     base_font = QFontDatabase.systemFont(QFontDatabase.GeneralFont)
     themed = theme.FONTS.get(theme.active())
     if themed:
-        # Its bold too, or Qt fakes one wider than the measured labels.
         ui_font_family(Path("assets/fonts") / themed.replace("-Regular", "-Bold"))
     family = ui_font_family(Path("assets/fonts") / themed) if themed else ui_font_family()
     if family:
         base_font.setFamily(family)
-        # Exo 2 carries no hinting instructions, and Windows' default is
-        # full (GDI-style) hinting, which snaps every glyph to whole pixels:
-        # the letters came out unevenly spaced ("m a pp e d"). Vertical
-        # hinting keeps baselines crisp and places glyphs fractionally.
         base_font.setHintingPreference(QFont.PreferVerticalHinting)
-        # Grayscale, as osu! draws it. Only the FreeType engine honours
-        # this -- see main() for why that is the engine.
         base_font.setStyleStrategy(QFont.NoSubpixelAntialias)
     if base_font.pointSizeF() > 0:
         base_font.setPointSizeF(base_font.pointSizeF() + UI_FONT_POINT_BOOST)
     elif base_font.pixelSize() > 0:
-        # A pixel-defined system font reports pointSizeF() as -1; adding to
-        # that would set a 1pt font instead of a slightly larger one.
         base_font.setPixelSize(base_font.pixelSize() + 3)
     QApplication.instance().setFont(base_font)
 
@@ -292,12 +225,6 @@ if not any(item.get("key")=="reverse" for item in PARAMETERS.get("text",[])):
 GUI_TRANSFORMATIONS=[name for name in ("text","drawn_path","equation") if name in PARAMETERS]+[name for name in available_transformations() if name in PARAMETERS and name not in {"text","drawn_path","equation"}]
 
 
-# The compact +/- pair. The Fancy Arranger's controls build one by hand
-# (`ParameterControl` twice, `DifficultyValueControl`) and they agree on
-# how it looks: the window stylesheet's 8px/16px is far too much padding for
-# a single glyph, and overriding only `padding` and `font-size` leaves the
-# inherited pink background, hover and disabled states alone -- a leaf
-# widget's own QPushButton{} rule overrides just the properties it names.
 
 
 def fit_button_width(button: QPushButton) -> None:
@@ -309,11 +236,9 @@ def is_row_visible(layout: QFormLayout | None, widget: QWidget) -> bool:
     field = widget.property("sheetField")
     if field is not None:
         return not field.isHidden()
-    # A widget a sheet never placed has no row to show.
     return layout is not None and layout.isRowVisible(widget)
 
 
-# -- hitsounds: which sample a note asks for is `autoplay.hitsound_keys` ---
 
 def extras_at(note, new_time: float) -> tuple[str, ...]:
     """`note.extras` for the same object moved to `new_time`.
@@ -352,20 +277,17 @@ def hitsound_schedule(
         for note in hit_objects
         for key in hitsound_keys(note)
     ]
-    # Drumroll ticks, given the map's SliderMultiplier to derive their end.
     if slider_multiplier is not None:
         ordered_points = sorted_by_time(list(timing_points))
         beat_points = uninherited_points(ordered_points)
         if beat_points:
             circle_times = sorted(float(note.time) for note in hit_objects if note.is_circle)
-            # Stacked rolls share their ticks' milliseconds; each is one hit,
-            # so one sound (the autoplay's rule, `refresh_notes`).
             ticked = set()
             for note in hit_objects:
                 if note.is_slider:
                     ticks = drumroll_tick_times(note, beat_points, ordered_points, slider_multiplier)
                     if ticks and spans_circles(note.time, ticks[-1], circle_times):
-                        continue  # a roll across notes is heard as the notes
+                        continue
                     fresh = [time_ms for time_ms in ticks if round(time_ms) not in ticked]
                     ticked.update(round(time_ms) for time_ms in fresh)
                     scheduled.extend((float(time_ms), "normal") for time_ms in fresh)
@@ -375,8 +297,6 @@ def hitsound_schedule(
     ordered = sorted_by_time(list(timing_points))
     volumes = []
     index = 0
-    # Before the first timing point there is no section to read a volume from,
-    # so a note there plays at full rather than silently.
     current = 1.0
     for time_ms in times:
         while index < len(ordered) and ordered[index].time <= time_ms:
@@ -421,9 +341,6 @@ class HitsoundPlayer:
         self._player = player
         self._enabled = True
         self._offset_ms = 0
-        # Remembered so an offset change can re-send without the caller having
-        # to know the offset is baked into the schedule -- it is, because the
-        # schedule is integer source frames and that is where it belongs.
         self._objects = ()
         self._points = ()
         self._skin_sounds: dict[str, object] = {}
@@ -447,7 +364,6 @@ class HitsoundPlayer:
     def offset_ms(self, value) -> None:
         self._offset_ms = int(value)
         self._player.set_hitsound_offset_ms(self._offset_ms)
-        # The offset shifts the schedule, so the schedule has to be re-sent.
         self._send_schedule()
 
     def set_volume(self, fraction: float) -> None:
@@ -537,7 +453,6 @@ def paint_note_preview(painter: QPainter, rect, skin: TaikoSkin, percent: float)
         (DON_COLOR, 25, True), (DRUMROLL_COLOR, 17, False),
     )):
         draw_note_sprite(painter, QColor(*colour, alpha), pen, 40 + index * 62, y, radius, skin, big=big)
-    # Spinner: grey band, edge caps, then the shared pixmap, as in the timeline.
     x, end_x, radius = 40 + 4 * 62, 40 + 4 * 62 + 90, 25
     painter.setBrush(QColor(190, 195, 205, max(1, min(255, round(70 * alpha / 180)))))
     painter.setPen(Qt.NoPen)
@@ -550,10 +465,6 @@ def paint_note_preview(painter: QPainter, rect, skin: TaikoSkin, percent: float)
         painter.drawPixmap(QRectF(x - radius, y - radius, radius * 2, radius * 2), pixmap, QRectF(pixmap.rect()))
 
 
-# Visible transformation labels, keyed by the stable internal transformation ID.
-# The IDs are what get stored and compared; only the values are ever shown or
-# translated. Adding a transformation without an entry here still works and
-# falls back to a titled form of its ID.
 TRANSFORMATION_LABELS = {
     "text": "Text",
     "drawn_path": "Drawing",
@@ -583,9 +494,6 @@ TRANSFORMATION_LABELS = {
 }
 
 
-# osu!'s gameplay frame in osu!pixels -- the storyboard's space, which the
-# background is drawn in -- and the 8px the playfield sits lower than centre
-# in it (`OsuPlayfieldAdjustmentContainer`, AlignWithStoryboard).
 OSU_FRAME_WIDTH = 640.0
 OSU_FRAME_HEIGHT = 480.0
 OSU_PLAYFIELD_SHIFT_Y = 8.0
@@ -735,8 +643,6 @@ class ParameterControl(QWidget):
             self.spin = QDoubleSpinBox(); self.spin.setRange(float(definition["min"]), float(definition["max"])); self.spin.setSingleStep(step); self.spin.setDecimals(2)
         self.spin.setFixedWidth(96)
         if self.caption is not None:
-            # The number sits on the name's line, right-aligned; the slider
-            # gets the full width under it, which is what makes it draggable.
             head.addWidget(self.spin)
             outer.addWidget(self.slider)
             scrub_label(self.caption, self.spin)
@@ -751,9 +657,6 @@ class ParameterControl(QWidget):
         pills = getattr(self, "pills", None)
         if pills is None:
             return
-        # A pill row wider than the column squeezed its buttons over one
-        # another (Drawing's Direction, 450px of labels in 324px). Stacked,
-        # each choice keeps its whole label; tools/check_overlaps.py.
         row = pills.layout()
         side_by_side = row.direction() == QBoxLayout.LeftToRight
         wide = sum(button.minimumWidth() or button.sizeHint().width() for button in self.choice_group.buttons())
@@ -789,8 +692,6 @@ class ParameterControl(QWidget):
                     return
             return
 
-        # Seed controls deliberately have slider=None. Numeric restoration must
-        # therefore treat the spin box as mandatory and the slider as optional.
         self.spin.blockSignals(True)
         self.spin.setValue(value)
 
@@ -837,16 +738,12 @@ class DifficultyValueControl(QWidget):
         self.slider = QSlider(Qt.Horizontal)
         self.slider.setRange(0, int(10 * self.SLIDER_STEPS_PER_UNIT))
         self.slider.setPageStep(self.SLIDER_STEPS_PER_UNIT)
-        # 110 where there is room, and it gives way first on a narrow window:
-        # fixed at 110, the two of them pushed Export off a 1366 screen.
         self.slider.setMinimumWidth(56)
         self.slider.setMaximumWidth(110)
         self.slider.setToolTip(tooltip)
         layout.addWidget(self.slider)
         layout.addWidget(self.value_box)
         scrub_label(caption, self.value_box)
-        # The box is the one source of truth and the only emitter: the slider
-        # writes into it, so a drag fires `changed` once per step, not twice.
         self.slider.valueChanged.connect(
             lambda position: self.value_box.setValue(position / self.SLIDER_STEPS_PER_UNIT))
         self.value_box.valueChanged.connect(self._box_changed); self.set_value(default)
@@ -947,8 +844,6 @@ class DrawingDialog(QDialog):
         can never silently destroy hand-drawn work.
         """
         dialog=ImageTraceDialog(self)
-        # Applied from here rather than inside the dialog: gui imports it, so
-        # it cannot import back.
         if dialog.exec()!=QDialog.Accepted:
             return
         strokes=[stroke for stroke in dialog.accepted_strokes if len(stroke)>=2]
@@ -1084,7 +979,7 @@ def _draw_shape_glyph(painter: QPainter, name: str, colour: str) -> None:
         font.setItalic(True)
         painter.setFont(font)
         painter.drawText(QRectF(0, 0, 32, 22), Qt.AlignCenter, "f(x)")
-    else:  # none
+    else:
         painter.drawEllipse(QPointF(cx, cy), 7, 7)
         poly([(cx - 5, cy + 5), (cx + 5, cy - 5)], closed=False)
 
@@ -1242,9 +1137,6 @@ class TransformCanvas(QWidget):
 
         self.background_pixmap = QPixmap()
         self.background_opacity = 0.55
-        # Where each note is drawn while it glides from its old place to
-        # `positions` (the target, which is what hit tests and callers read).
-        # Seeing where each note goes is the point of the page.
         self._glide_from: dict[int, tuple[float, float]] = {}
         self._glide_t = 1.0
         self._glide = QVariantAnimation(self)
@@ -1253,13 +1145,9 @@ class TransformCanvas(QWidget):
         self._glide.setDuration(260)
         self._glide.setEasingCurve(QEasingCurve.OutCubic)
         self._glide.valueChanged.connect(self._glide_step)
-        # The export's CS, which sizes the circles (osu_circle_radius).
         self.circle_size = 7.0
-        # The Settings switch; reduced_motion() is the OS's, this is the user's.
         self.animate_transforms = True
         self.setAcceptDrops(True)
-        # Small enough for a half-screen window; the docks around it take what
-        # is left, and the 16:9 frame letterboxes inside whatever this gets.
         self.setMinimumHeight(160)
 
     def set_state(
@@ -1268,10 +1156,6 @@ class TransformCanvas(QWidget):
         positions: dict[int, tuple[int, int]],
         selected: set[int],
     ) -> None:
-        # A new target while the old one is still being reached starts from
-        # where the notes are drawn now, so a slider dragged across its range
-        # never makes them jump. Not while a note is being dragged by hand:
-        # there the note follows the pointer, and easing it would lag behind.
         moved = positions is not self.positions and positions != self.positions
         if (moved and self.drag_last_position is None and self.animate_transforms
                 and not reduced_motion() and self.isVisible()):
@@ -1323,7 +1207,6 @@ class TransformCanvas(QWidget):
                 return
 
     def _update_view_geometry(self) -> None:
-        # Fixed 16:9 preview, letterboxed inside the widget.
         available = self.rect().adjusted(12, 12, -12, -12)
         render_width = float(max(1, available.width()))
         render_height = render_width * 9.0 / 16.0
@@ -1337,12 +1220,6 @@ class TransformCanvas(QWidget):
             render_height,
         )
 
-        # osu!'s own placement, not the 4:3 playfield stretched to the full
-        # height as it was -- which drew every pattern 25% larger than osu!
-        # shows it over the same background. `OsuPlayfieldAdjustmentContainer`:
-        # the 512x384 playfield is 80% of a 4:3 area (640x480 in osu!pixels,
-        # the storyboard's own space), centred, and shifted down 8 osu!pixels
-        # to line up with the storyboard -- osu!stable's (64, 56).
         frame_height = self.render_rect.height()
         frame_width = frame_height * 4.0 / 3.0
         if frame_width > self.render_rect.width():
@@ -1368,9 +1245,6 @@ class TransformCanvas(QWidget):
         self.update()
 
     def paintEvent(self, event) -> None:
-        # First, not after the border: the border and the background read the
-        # geometry too, and drew with the previous size's until the notes
-        # asked for it again.
         self._update_view_geometry()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
@@ -1387,14 +1261,8 @@ class TransformCanvas(QWidget):
         view_scale = self.view_scale
         offset_x = self.view_offset_x
         offset_y = self.view_offset_y
-        # A note is one of eight looks (kat/don x selected x finisher), so each
-        # is rasterised once per radius and stamped. Anti-aliased ellipses cost
-        # ~50us apiece and a dense map is thousands of them per glide frame.
-        # Stamped in note order rather than batched by colour: overlapping
-        # notes of different colours would swap which one is on top.
         selected = self.selected
         half = self._sprite_size(radius) / 2.0
-        # Off-canvas notes (a transform can fling them anywhere) cost nothing.
         visible = self.rect().adjusted(-int(half), -int(half), int(half), int(half))
         for note in self.notes:
             position = self._drawn_position(note)
@@ -1412,8 +1280,6 @@ class TransformCanvas(QWidget):
     _NORMAL_PEN = QPen(QColor("#f4f7fb"), _NOTE_PEN_WIDTH)
 
     def _sprite_size(self, radius: float) -> int:
-        # The circle plus half the pen on each side, and a pixel of
-        # anti-aliasing margin.
         return int(2 * radius + self._NOTE_PEN_WIDTH) + 2
 
     def _note_sprite(self, is_kat: bool, is_selected: bool, is_finisher: bool, radius: float):
@@ -1443,10 +1309,6 @@ class TransformCanvas(QWidget):
         return sprite
 
     def _drawn_radius(self) -> float:
-        # osu!'s circle at the export's CS, to scale with the playfield. Floored
-        # at the pen width and a half: CS 10 is 9.6 osu!px, which on the 160px
-        # minimum canvas is a radius the 2px outline alone would swallow, and a
-        # note that is all outline is not visibly a note.
         return max(osu_circle_radius(self.circle_size) * self.view_scale, self._NOTE_PEN_WIDTH * 1.5)
 
     def _scaled_background(self):
@@ -1501,8 +1363,6 @@ class TransformCanvas(QWidget):
             if distance < best_distance:
                 best_distance = distance
                 best_note = note
-        # The circle as drawn, in playfield units, so what is grabbable is
-        # what is seen (a fixed 60 was bigger than any CS but 0).
         hit_radius = self._drawn_radius() / self.view_scale
         return best_note if best_note is not None and best_distance <= hit_radius ** 2 else None
 
@@ -1538,46 +1398,21 @@ class TransformCanvas(QWidget):
         event.accept()
 
 
-# A bound is pushed outward once a value gets within this ratio of it, rather
-# than only once it crosses -- a line drawn hard against the edge of the graph
-# is already unreadable.
 SV_BOUND_NEAR = 1.05
-# ...and pulled back in only once the visible range fits this much inside the
-# current bound. Without the gap, scrolling across a section that straddles a
-# ladder step would retune the axis on alternate frames.
 SV_BOUND_SLACK = 1.3
 
 
-# --- Mods, from ppy/osu's own TaikoMod* (read 2026-09-24) ------------------
-# Every string that lists mods uses this order, which is osu!'s: HD, the rate
-# mod, HR/EZ, FL -- "HDNCHR", never "NCHDHR".
 MOD_ORDER = ("HD", "NC", "DT", "DC", "HT", "HR", "EZ", "FL")
-# Rate mods: (song rate, whether the song's pitch moves with it). DT/HT are
-# osu!'s AdjustableProperty.Tempo (pitch kept, the same WSOLA the speed buttons
-# use); NC/DC are Frequency (resampled, the song's pitch follows the rate). The
-# hitsounds keep their own pitch under all four -- the owner's call.
 RATE_MODS = {"NC": (1.5, True), "DT": (1.5, False), "DC": (0.75, True), "HT": (0.75, False)}
-# The speed buttons, every one pitch kept; and what marks a Custom rate whose
-# pitch moves with it.
 SPEED_PRESETS = (0.25, 0.5, 0.75, 1.0)
 RATE_PITCH_MARK = "♪"
-# The pill row's layout, and only that: scroll, visibility, rate.
 MOD_PILL_GROUPS = (("HR", "EZ"), ("HD", "FL"), ("DT", "NC", "HT", "DC"))
-# Hard-coded, like the note colours: a mod is the same colour in every theme,
-# and none of these is a pink-palette key `theme` would move. Red and green
-# are osu!'s own mod-select colours (DifficultyIncrease / Reduction).
 MOD_COLORS = {
     "HD": "#ffc801", "FL": "#85858f", "HR": "#fe6465",
     "DT": "#8c65ff", "NC": "#5b5fe0",
     "EZ": "#b0ff65", "HT": "#b0ff65", "DC": "#b0ff65",
 }
-# A mod switched on fills with its colour, except where white on that colour
-# cannot be read (owner, 2026-10-08): osu!'s green is 1.2:1 against white, so
-# a lit EZ/HT/DC fills with the same green darkened to 4.6:1. Off, the pill
-# keeps osu!'s own green tint.
 MOD_FILLS = {"EZ": "#4a8413", "HT": "#4a8413", "DC": "#4a8413"}
-# FL was #2c2c30, which against the ground is no colour at all: it is light
-# gray now, and that old gray is what a hover shows (owner, 2026-10-08).
 MOD_HOVERS = {"FL": "#2c2c30"}
 
 
@@ -1586,8 +1421,6 @@ def mod_pill_style(mod: str) -> str:
     White text both ways (owner's call). Set on the button itself, so it wins
     over the segment's shared pink `:checked`."""
     colour = MOD_COLORS[mod]
-    # The segment's own ground, as the active theme draws it, so the tint
-    # sits on the same colour in every theme.
     base = theme.color("#252d39")
     own = QColor(colour)
     def mix(amount: float) -> str:
@@ -1596,8 +1429,6 @@ def mod_pill_style(mod: str) -> str:
             round(base.green() + (own.green() - base.green()) * amount),
             round(base.blue() + (own.blue() - base.blue()) * amount),
         ).name()
-    # White on a light theme's faint tint was unreadable: there an unlit
-    # pill takes the theme's text, and only the lit one stays white.
     text = "#ffffff" if base.lightness() < 128 else theme.color("#e8edf3").name()
     return (
         f"QPushButton {{ background: {mix(0.16)}; color: {text};"
@@ -1638,9 +1469,6 @@ class SnapSlider(QWidget):
 
     currentIndexChanged = Signal(int)
 
-    # The divisors labelled under the track, and clickable. Not 2, 3 and 6:
-    # 1-16 are consecutive steps about 10px apart, so their labels ran into
-    # one another as "1234". Every divisor is still a drag or a notch away.
     TICKS = (1, 4, 8, 12, 16, 32, 64)
     HANDLE = 14
     STYLE = f"""
@@ -1673,7 +1501,6 @@ class SnapSlider(QWidget):
         layout.addWidget(self.ticks, 1, 1)
         self.value_label = QLabel()
         self.value_label.setStyleSheet(f"color: {ACCENT_PINK}; font-weight: 700;")
-        # Wide enough for "1/64", so the track does not shift as it changes.
         self.value_label.setMinimumWidth(self.value_label.fontMetrics().horizontalAdvance("1/64") + 6)
         layout.addWidget(self.value_label, 0, 2, 2, 1)
         self.slider.valueChanged.connect(self._slider_moved)
@@ -1686,8 +1513,6 @@ class SnapSlider(QWidget):
         self.currentIndexChanged.emit(index)
 
     def wheelEvent(self, event) -> None:
-        # Over the caption, the ticks or the value, as over the track: one
-        # notch is one divisor, the way the combo's wheel was.
         delta = event.angleDelta().y() or event.angleDelta().x()
         if delta:
             self.slider.setValue(self.slider.value() + (1 if delta > 0 else -1))
@@ -1709,11 +1534,7 @@ class SnapSlider(QWidget):
             return -1
 
     def setCurrentIndex(self, index: int) -> None:
-        # blockSignals on this widget still silences a caller's "quiet" set,
-        # as it did on the combo: the slider moves, but currentIndexChanged is
-        # emitted by this widget, and that is the signal that is blocked.
         self.slider.setValue(index)
-        # The label has to exist on the first call too, when nothing moved.
         self.value_label.setText(f"1/{self.divisors[index]}")
 
     def tick_x(self, index: int) -> float:
@@ -1766,9 +1587,6 @@ class ElidedLabel(QLabel):
         super().__init__(text, parent)
 
         self._full_text = text
-        # Plain, never auto-detected rich text: what this shows comes from
-        # .osu files (names, difficulty, artist), and a QLabel on AutoText
-        # renders a difficulty called "<img src=...>" as markup.
         self.setTextFormat(Qt.PlainText)
         self.setSizePolicy(
             QSizePolicy.Ignored,
@@ -1800,9 +1618,6 @@ class ElidedLabel(QLabel):
 
 BACKDROP_OPACITY_DEFAULT_PERCENT = 25
 
-# Settings > View opacity: how much of each editor view's own ground covers
-# the page's map backdrop. 100 is the old look and the cheap path -- the lanes
-# stay WA_OpaquePaintEvent, so the backdrop is never repainted under them.
 VIEW_OPACITY_DEFAULT_PERCENT = 100
 def set_view_opacity(percent: int, widgets) -> None:
     """Apply View opacity to `widgets` (lanes and frames) and to every one
@@ -1831,9 +1646,6 @@ class MapBackdrop(QWidget):
 
     @staticmethod
     def ground() -> QColor:
-        # Read as it paints, so a theme switch reaches it (theme.switch).
-        # Through `screen`: NSO's editor floor is its pastel pink, and the
-        # sticker wallpaper is the Songs page's alone (owner, 2026-10-12).
         return theme.screen("#191f29")
 
     def __init__(self) -> None:
@@ -1971,9 +1783,6 @@ def add_view_on_empty_right_click(container: QWidget, on_click) -> None:
     So: below the last view, and nowhere else.
     """
     def below_the_views(pos) -> bool:
-        # Never mid-drag (owner, 2026-10-08): a selection box dragged down
-        # past the last view puts the pointer here with the left button held,
-        # and a right click then is part of that gesture, not a request.
         if QApplication.mouseButtons() & Qt.LeftButton:
             return False
         children = container.findChildren(QWidget, options=Qt.FindDirectChildrenOnly)
@@ -1985,24 +1794,9 @@ def add_view_on_empty_right_click(container: QWidget, on_click) -> None:
         lambda pos: on_click() if below_the_views(pos) else None)
 
 
-# -- config sheet diagrams ---------------------------------------------------
-#
-# The explain panel's pictures. Each is drawn from a GimmickConfig with the
-# same offsets gimmick_session writes, so the picture is the structure and not
-# an illustration of it.
-
-# sv_ease and _true_exp_ease live in sv_curves now, beside the detector that
-# reads their curves back out of a chart (experimental conversion).
 
 
-# Relative, not absolute, because the BPMs compared here span five orders of
-# magnitude: a chart line at 176.9 and a gimmick line at 60000 cannot share one
-# millisecond-scale epsilon. A red line's BPM is never stored -- it is
-# 60000/beat_length, recomputed from a beat_length that has been through a text
-# file with a handful of decimals -- so an authored 60000 and a computed one
-# differ in the last few digits and `==` says no. One part in a million is far
-# tighter than any two red lines a human would ever want to tell apart, and far
-# looser than the round trip's error.
+
 BPM_MATCH_RELATIVE_EPSILON = 1e-6
 
 
@@ -2087,8 +1881,6 @@ def keep_width_under_scrollbar(area: QScrollArea, layout) -> None:
     fit(bar.minimum(), bar.maximum())
 
 
-# The widest the playhead readouts ever get: format_time's mm.ss.mmm, three
-# spaces, and a percentage.
 READOUT_WIDEST = "00.00.000   100.0%"
 
 
@@ -2106,7 +1898,6 @@ def steady_readout(label: QLabel, widest: str = READOUT_WIDEST) -> None:
     label.setMinimumWidth(label.fontMetrics().horizontalAdvance(widest) + 6)
 
 
-# The song list's wheel and arrow scrolling glide over this long.
 
 
 class ToolStateController:
@@ -2132,7 +1923,6 @@ class ToolStateController:
         self.last_focused_editor_view: TimelineGameplay | SVEditorView | None = None
         self.tool_shortcuts: dict[str, QShortcut] = {}
         self._tool_shortcuts_by_scope: dict[str, list[QShortcut]] = {}
-        # Set before any toolbox exists, so the first refresh has an answer.
         self._tool_shortcuts_allowed = True
 
     def build_global_tool_row(self) -> QWidget:
@@ -2154,8 +1944,6 @@ class ToolStateController:
             ("1", "select", tr("MainWindow", "1. Select")),
             ("2", "don", tr("MainWindow", "2. Don")),
             ("3", "kat", tr("MainWindow", "3. Kat")),
-            # Labels only -- "slider"/"spinner" have been the stable internal
-            # tool ids since M3 and are what the .osu type bits mean.
             ("5", "slider", tr("MainWindow", "5. Slider")),
             ("6", "spinner", tr("MainWindow", "6. Spinner")),
         )
@@ -2171,9 +1959,6 @@ class ToolStateController:
             self.tool_buttons[tool_id] = button
             layout.addWidget(button)
             if tool_id == "kat":
-                # A toggle beside the tools rather than one of them (owner,
-                # 2026-10-24): Shift held for good, so Kat with it on places a
-                # big kat. Off the exclusive group for that reason.
                 self.finisher_button = QPushButton(tr("MainWindow", "4. Finisher"))
                 self.finisher_button.setStyleSheet(TOOL_BUTTON_STYLE)
                 self.finisher_button.setCheckable(True)
@@ -2190,7 +1975,6 @@ class ToolStateController:
         self.new_combo_button.toggled.connect(self.set_active_new_combo)
         layout.addWidget(self.new_combo_button)
 
-        # An action, not a tool: it does its work and leaves the tool alone.
         self.resnap_button = QPushButton(tr("MainWindow", "Resnap"))
         self.resnap_button.setStyleSheet(TOOL_BUTTON_STYLE)
         self.resnap_button.setFixedHeight(self.window.TOOL_BUTTON_HEIGHT)
@@ -2224,11 +2008,6 @@ class ToolStateController:
         self.sv_tool_buttons: dict[str, QPushButton] = {}
         tool_group = QButtonGroup(row)
         tool_group.setExclusive(True)
-        # Two sets sharing slot 1: an ordinary SV view builds green lines and
-        # sweeps, the Kiai and Sound Volume view sets kiai and note volume over
-        # the same drag. Both are built here and sync_global_sv_tool_row shows
-        # whichever the focused view wants, so the digits keep meaning the
-        # button in the same position -- the rule the gimmick rows already use.
         tools = (
             ("1", "select", tr("MainWindow", "1. Select")),
             ("2", "green_line", tr("MainWindow", "2. Green Line")),
@@ -2286,8 +2065,6 @@ class ToolStateController:
         self.tool_shortcuts = {}
         self._tool_shortcuts_by_scope = {}
         for definition in self.window.shortcuts.definitions.values():
-            # A scope is what marks a definition as a toolbox binding; the
-            # global actions each have their own QShortcut already.
             if not definition.scope:
                 continue
             digit = definition.action_id.rsplit("_", 1)[-1]
@@ -2338,19 +2115,12 @@ class ToolStateController:
             return
         note_tools = {"1": "select", "2": "don", "3": "kat", "5": "slider", "6": "spinner"}
         sv_tools = dict(zip("1234", self.sv_tools_for(self.active_sv_view)))
-        # The gimmick page has its own row and its own meanings for 1-4, and it
-        # is checked first: its row is always visible while that page is up,
-        # where the Editor page's two rows are only visible on theirs.
         if self.window.page_stack.currentIndex() == PAGE_GIMMICK:
-            # The digit is the button's position in the focused layer's own
-            # toolbox, so 2 is a fake slider in one layer and a barline note in
-            # the next -- the same relationship the buttons themselves have.
             layer = getattr(self.window, "_active_gimmick_layer", None)
             tools = self.window.GIMMICK_TOOLSETS.get(layer or "", ())
             index = int(digit) - 1
             if 0 <= index < len(tools):
                 button = self.window.gimmick_tool_buttons[layer][tools[index][0]]
-                # Finisher is a toggle, not a tool: its digit flips it.
                 if tools[index][0] == "finisher":
                     button.toggle()
                 else:
@@ -2370,14 +2140,6 @@ class ToolStateController:
         if self.active_chart_view is None:
             return
         self.active_chart_view.set_tool(tool_id)
-        # New Combo applies until another tool is chosen -- the rule the
-        # gimmick row has followed since its own version of this was fixed
-        # (see `_set_gimmick_tool`), and the one this row was missing. Off the
-        # tool group, the button latched: pressed once, every note placed
-        # afterwards carried the flag, through any number of tool changes.
-        #
-        # Not cleared after a single placement: a run of notes that all start
-        # a combo is a real thing to want, and one press per note is not.
         self.set_new_combo_checked(False)
 
     def set_new_combo_checked(self, value: bool) -> None:
@@ -2397,25 +2159,8 @@ class ToolStateController:
             self.active_chart_view.set_finisher(value)
 
     def editor_view_focus_changed(self, _old, new) -> None:
-        # An ApplicationShortcut *consumes* its key, so the plain digits 1-6
-        # would eat characters typed into the library's search box or any spin
-        # box -- should_ignore_shortcut_focus can decline to act, but cannot
-        # hand the key back. Disabling the shortcuts outright while a text
-        # widget has focus is the only way the key reaches it.
         self.set_tool_shortcuts_enabled(not should_ignore_shortcut_focus(new))
 
-        # Only Editor-page views (chart: symmetric; any SVEditorView) can
-        # become a tool target; window.timeline (the shared Fancy Arranger
-        # timeline) never does, so clicking it can't silently steal either
-        # global tool row. Whichever type gains focus shows its own row and
-        # hides the other, since only one is ever relevant at a time.
-        # A gimmick layer owns its own toolbox rather than the Editor page's:
-        # the same button means a different structure there.
-        # Moving to a *different* view always arrives on Select. A tool is a
-        # mode, and carrying one across a view boundary meant the first click in
-        # the view you just moved to placed something instead of selecting it --
-        # in the gimmick page, a whole barline structure. Same view again (after
-        # a modal dialog, say) is not a move, so an active tool survives that.
         moved = new is not self.last_focused_editor_view
 
         if (getattr(new, "gimmick_layer", None) is not None or isinstance(new, SVEditorView)
@@ -2441,8 +2186,6 @@ class ToolStateController:
             if moved:
                 new.set_tool("select")
                 new.set_new_combo(False)
-            # Unlike a tool, the Finisher toggle is the row's and follows it
-            # into whichever view it now drives.
             new.set_finisher(self.finisher_button.isChecked())
             self.last_focused_editor_view = new
             self.sync_global_tool_row()
@@ -2499,12 +2242,10 @@ class ToolStateController:
 
 
 class MainWindow(QMainWindow):
-    # One per vblank, from VBlankWaiter's thread; queued onto this one.
     _vblank_tick = Signal()
 
     def __init__(self) -> None:
         super().__init__()
-        # Set only while song select opens a chart (_ensure_default_editor_views).
         self._gameplay_with_defaults = False
         self.app_name="KatsuDon Editor";self.setWindowTitle(self.app_name)
         icon=application_icon()
@@ -2514,90 +2255,28 @@ class MainWindow(QMainWindow):
 
         self.settings = SettingsManager()
         self.shortcuts = ShortcutRegistry(self.settings)
-        # One DifficultyState per source path visited this session, so
-        # switching difficulty and back preserves edits, selection, undo
-        # history and cursor position instead of discarding them.
         self._states: dict[Path, DifficultyState] = {}
-        # source_path -> history.revision at the moment the user chose
-        # "Continue Without Saving" on it. _confirm_leaving_editor stays
-        # quiet about a state whose revision hasn't moved since, so
-        # answering the prompt once does not immediately re-ask on the very
-        # next page/view change; a fresh edit moves the revision on and the
-        # prompt is legitimate again. Cleared once the state is actually
-        # saved (save_all_states).
         self._discard_acknowledged: dict[Path, int] = {}
         self.state: DifficultyState | None = None
         self.song_difficulties: list[Path] = []
-        # Every TimelineGameplay currently on screen: the shared player-deck
-        # timeline plus any Editor-page chart views. _render_gameplay_frame
-        # broadcasts the clock to all of them instead of just self.timeline.
         self._chart_views: list[TimelineGameplay] = []
-        # Subset of _chart_views, plus every open SV editor view: everything
-        # Editor-page-added that has its own snap_divisor (not self.timeline).
-        # Alt+wheel on the Editor page and its own snap combo drive every
-        # entry here together, regardless of whether it's a chart or SV view.
         self._editor_snap_views: list[TimelineGameplay | SVEditorView | GameplayViewerView] = []
-        # Every open SV editor view. Broadcast the clock to these alongside
-        # _chart_views so the SV editor scrolls with the chart during
-        # playback instead of standing still.
         self._sv_views: list[SVEditorView] = []
-        # Every open gameplay viewer. On the same clock, but not in
-        # _editor_snap_views' zoom family: it scrolls by distance, not by a
-        # shared time window.
         self._gameplay_views: list[GameplayViewerView] = []
-        # Zoom (window_ms) is per difficulty, shared by every view of that
-        # difficulty: a chart and an SV editor showing different time spans
-        # cannot stay visually aligned while the playhead moves.
-        # One zoom for the whole Editor page. The difficulties open there
-        # are the same song out of the same folder on the same timing, so
-        # two of them on different scales put the same x at two different
-        # times -- which is the thing the per-difficulty dict this replaces
-        # was already preventing *within* one difficulty.
         self._editor_zoom_ms = self.DEFAULT_EDITOR_WINDOW_MS
-        # Which difficulty's hit objects are sounded. None follows the
-        # active one, which is what this did before the choice existed.
-        # Non-None only inside `_refresh_cycle`; see `_cached`.
         self._doc_cache: dict | None = None
-        # Ctrl+C / Ctrl+V payloads, kept as plain data (time offset + the
-        # fields needed to rebuild) rather than live objects, so a paste
-        # always creates fresh identities and pasting twice is two objects.
         self._note_clipboard: list[dict] = []
-        # Red lines copied alongside the notes -- a gimmick object is both.
         self._timing_clipboard: list[dict] = []
-        # The snap divisor the clipboard was copied at. A paste rebuilds
-        # its objects on that grid rather than on whatever divisor happens
-        # to be selected now, so changing the divisor between Ctrl+C and
-        # Ctrl+V cannot re-snap a pattern onto a coarser one.
         self._clipboard_divisor = 0
         self._sv_clipboard: list[dict] = []
-        # Every open Editor-page density view, broadcast separately since
-        # DensityOverview.set_time has a different signature than
-        # TimelineGameplay.set_time (no `force` kwarg). self.fancy_density
-        # (Fancy Arranger's own, always showing the active difficulty) is
-        # appended here too once built, for the same broadcast.
         self._density_views: list[DensityOverview] = []
-        # self.timing_bar (Editor page) + self.fancy_timing_bar (Fancy
-        # Arranger page): two instances of the same widget type -- a
-        # TimingOverviewBar can only live in one layout at a time -- kept in
-        # sync wherever the active difficulty's timing info changes.
         self._timing_bars: list[TimingOverviewBar] = []
         self._tool_state = ToolStateController(self)
         QApplication.instance().focusChanged.connect(self._editor_view_focus_changed)
 
         self._library = LibraryPageController(self)
-        # Which difficulty each gimmick session edits, and the timing snapshot
-        # its snaps and scroll are anchored to. Read once, kept for the session.
         self._gimmick_pairings: dict[str, GimmickPairing] = load_index(self._gimmick_index_path())
         self._gimmick_pairing: GimmickPairing | None = None
-        # One config per structure-building layer. Sharing a single one meant
-        # the barline spacing and the fake slider offset were the same number,
-        # which is exactly the pair that must not agree (spacing_collides).
-        # The three SV layers get their own too, for `sv_offset_ms`: how far
-        # from its object each layer's green lines sit. All three start on the
-        # object itself. The Editor page's SV view keeps its -5ms lead-in
-        # (SVFunctionDialog.DEFAULT_POSITION_OFFSET_MS); in the gimmick editor
-        # the chart's SV is placed against gimmick structures on exact
-        # milliseconds, and a lead-in there has to be asked for.
         self.gimmick_configs = {
             "fake_slider": GimmickConfig(),
             "barline": GimmickConfig(),
@@ -2605,9 +2284,6 @@ class MainWindow(QMainWindow):
             "sv_fake_slider": GimmickConfig(),
             "sv_barline": GimmickConfig(),
         }
-        # The Multiple Fake Slider tool's last-chosen run shape (start, end,
-        # distance), reused until the tool is reselected and reconfigured --
-        # see `_set_gimmick_tool` and `_multi_fake_slider_commands`.
         self._multi_fake_slider_params: tuple[int, int, int] = (0, 16, 2)
 
         self.position_controls: dict[str, dict[str, ParameterControl]] = {}
@@ -2621,15 +2297,8 @@ class MainWindow(QMainWindow):
             "kat": {},
         }
 
-        # Not QMediaPlayer: see audio_engine's module docstring. The short of
-        # it is that a sample-accurate clock, a pitch-preserving slow speed and
-        # a rate change that does not stall all live below the level Qt's
-        # player exposes.
         self.player = TrackPlayer(self)
         self.hitsounds = HitsoundPlayer(self.player)
-        # Music volume was hardcoded here until it had a settings page; both it
-        # and the hitsound values are read in one place so the Settings dialog
-        # can re-apply them without a restart.
         self._apply_audio_settings()
         self.player.errorOccurred.connect(self._audio_failed)
         self.player.positionChanged.connect(
@@ -2638,57 +2307,21 @@ class MainWindow(QMainWindow):
         self.player.durationChanged.connect(
             lambda _duration: self._update_timeline_info()
         )
-        # The interpolated clock (osu!'s framedClock): the value actually
-        # displayed. Advanced and blended toward the source clock once per
-        # rendered frame in _advance_interpolated_clock -- never stepped
-        # directly from a backend report, and never allowed to move backwards
-        # except on an explicit reset (seek_audio, toggle_playback).
         self.audio_anchor_position = 0.0
-        # Restarted every time audio_anchor_position is set (per frame, or on
-        # a reset) so _predicted_audio_position can extrapolate the small gap
-        # since then for callers between rendered frames.
         self.audio_anchor_clock = QElapsedTimer()
         self.audio_anchor_clock.start()
-        # The last raw report from QMediaPlayer.positionChanged, and the
-        # instant it arrived. osu!'s framedSourceClock is exactly this: a
-        # sparse report extrapolated forward by elapsed real time * rate, so
-        # there is something to blend toward every frame instead of only at
-        # the tens-of-milliseconds-apart instants a report actually lands.
         self.latest_audio_position = 0.0
         self._source_report_clock = QElapsedTimer()
         self._source_report_clock.start()
-        # Seeks sent to the engine whose report has not come back yet, oldest
-        # first. The engine reports every seek with its exact target, in order,
-        # so a report matching the oldest is that seek's echo -- and stale if a
-        # newer seek is still waiting (see _player_position_changed). Bounded
-        # so a report that never comes back cannot grow it without limit.
         self._unechoed_seeks: deque[int] = deque(maxlen=64)
-        # Monotonic floor for _predicted_audio_position's own sub-frame
-        # extrapolation -- reset alongside the clocks above so a legitimate
-        # backwards seek is never clamped away.
         self._last_predicted_position = 0.0
-        # Set while a setPlaybackRate is still working its way through the
-        # backend; see _advance_interpolated_clock for what it suppresses.
         self._awaiting_rate_report = False
 
-        # Never restarted after this; _render_gameplay_frame schedules off a
-        # fixed cadence (self._next_frame_due_ns) measured against it instead
-        # of resetting to "now" every tick, which is what kept turning a
-        # slightly-late timer wakeup into a permanently shifted, uneven frame
-        # pace -- the main source of visible stutter in the old scheme.
         self.gameplay_frame_clock = QElapsedTimer()
         self.gameplay_frame_clock.start()
-        # The display's own refresh, re-read when the window changes screen
-        # (_follow_screen); see display_frame_interval_ns.
         self.gameplay_frame_interval_ns = display_frame_interval_ns(QApplication.primaryScreen())
         self._next_frame_due_ns = self.gameplay_frame_interval_ns
-        # The real gap between rendered frames drives the interpolated
-        # clock's own per-frame advance (_advance_interpolated_clock), rather
-        # than the fixed interval above -- a render that fires a little late
-        # advances the playhead by how late it actually was.
         self._last_frame_ns = self.gameplay_frame_clock.nsecsElapsed()
-        # Last position handed to the views, so a paused playhead stops costing
-        # a full repaint of every open view per frame.
         self._last_broadcast_position: float | None = None
 
         self.gameplay_render_timer = QTimer(self)
@@ -2696,8 +2329,6 @@ class MainWindow(QMainWindow):
         self.gameplay_render_timer.setInterval(4)
         self.gameplay_render_timer.timeout.connect(self._render_gameplay_frame)
         self.gameplay_render_timer.start()
-        # The vsync loop that replaces the timer once the window is on a
-        # screen (_follow_screen); the timer stays wherever there is none.
         self._vblank: VBlankWaiter | None = None
         self._vblank_pending = False
         self._vsync_pacer = VsyncPacer()
@@ -2732,8 +2363,6 @@ class MainWindow(QMainWindow):
         self._build_ui()
         for bar in self._timing_bars:
             bar.bookmark_requested.connect(self._bookmark_requested)
-        # After _build_ui: these are scoped to self.editor_page, which does
-        # not exist until the pages are built.
         self._build_clipboard_shortcuts()
         self._editor_keys = EditorKeys(self, self.editor_page, self.gimmick_page)
         self._rebuild_control_tabs()
@@ -2742,13 +2371,6 @@ class MainWindow(QMainWindow):
         self._restore_autoplay()
         QApplication.instance().installEventFilter(self)
 
-    # -- DifficultyState forwarding -----------------------------------------
-    #
-    # These keep every existing call site (self.applied_positions[...], etc.)
-    # working unchanged while the underlying storage moves to self.state, one
-    # DifficultyState per open difficulty. Getters must tolerate self.state
-    # being None: eventFilter reads self.selected on every application click,
-    # before any map is open.
 
     @property
     def document(self):
@@ -2873,8 +2495,6 @@ class MainWindow(QMainWindow):
         if not self._gimmick_views or isinstance(
             watched, (QComboBox, QAbstractSpinBox, QAbstractSlider, SnapSlider)
         ) or isinstance(watched.parentWidget() if isinstance(watched, QWidget) else None, SnapSlider):
-            # A SnapSlider's caption, ticks and value label read the wheel as
-            # the snap too, not only its track.
             return None
         views = [
             getattr(frame, "chart_view", None) or getattr(frame, "sv_view", None)
@@ -2883,11 +2503,6 @@ class MainWindow(QMainWindow):
         views = [view for view in views if view is not None]
         if not views:
             return None
-        # The band under the pointer -- so Ctrl+zoom and the snap grid read as
-        # belonging to what is being looked at -- or its chrome, which is part
-        # of the same band as far as the pointer is concerned. Anywhere else on
-        # the page, the first band: the gesture means the same thing wherever
-        # it happens.
         for view in views:
             if watched is view or self._is_descendant(watched, view):
                 return view
@@ -2916,13 +2531,6 @@ class MainWindow(QMainWindow):
         focused = getattr(self, "_last_focused_editor_view", None)
         return focused if focused in views else views[0]
 
-    # The only event types the application filter below acts on. Everything
-    # else -- paints, timers, layout requests, every mouse move -- is handed
-    # straight back, which matters because this filter is installed on the
-    # QApplication and therefore sees *every* event in the process: profiling
-    # a playback frame caught it running 31 times per frame, four
-    # QEvent.type() conversions deep each time, for events it could never act
-    # on.
     _FILTERED_EVENT_TYPES = frozenset({
         QEvent.KeyPress, QEvent.KeyRelease, QEvent.Wheel, QEvent.MouseButtonPress,
     })
@@ -2931,42 +2539,16 @@ class MainWindow(QMainWindow):
         kind=event.type()
         if kind not in self._FILTERED_EVENT_TYPES:
             return super().eventFilter(watched,event)
-        # Esc in a text box leaves the box, and does nothing else (owner,
-        # 2026-10-08): the next Esc closes the dialog or leaves the chart as
-        # it always did. Before the window check below, because a dialog's
-        # boxes are the ones this is most for. Only on the box itself, which
-        # sees the key first, so it happens once.
         if (kind == QEvent.KeyPress and event.key() == Qt.Key_Escape
                 and not event.modifiers() and watched is QApplication.focusWidget()
                 and is_text_entry(watched)):
             watched.clearFocus()
             return True
-        # Nothing outside this window is ours. The filter is installed on the
-        # *application*, so every event in the process runs through it --
-        # including the ones inside a dialog, whose own top-level window this
-        # is not. Without this, scrolling the Settings dialog seeked the
-        # gimmick layer behind it (measured: 1000ms -> 1125ms on one notch),
-        # and its combo boxes and sliders were fighting the editor for the
-        # wheel. A combo box popup is its own top-level too, so this hands the
-        # popup its own scrolling back at the same time.
         window = watched.window() if isinstance(watched, QWidget) else None
-        # A floating Fancy Arranger dock is a top-level of its own, but still
-        # this window's: its parent chain reaches here, which a dialog's does
-        # not. Without this, Alt+wheel snap and click-to-clear stopped at the
-        # dock's edge the moment it was floated.
         if window is not None and window is not self and not (
             isinstance(window, QDockWidget) and self._is_descendant(window, self)
         ):
             return super().eventFilter(watched,event)
-        # Shift toggles the placement preview between its normal and finisher
-        # size (_draw_placement_ghost reads it fresh on every paint), but a
-        # chart/SV view only repaints on mouse *move* -- so holding Shift over
-        # a stationary cursor changed nothing on screen until the mouse
-        # twitched. Caught here rather than in the views' own keyPressEvent
-        # because a view usually does not have keyboard focus (the window
-        # does), so it would never see the key at all. Filtered to views the
-        # cursor is actually over, not every open view, so this stays a
-        # handful of repaints rather than a whole-app one on every keystroke.
         if (
             kind in (QEvent.KeyPress, QEvent.KeyRelease)
             and event.key() == Qt.Key_Shift
@@ -2975,16 +2557,11 @@ class MainWindow(QMainWindow):
             for view in [*self.findChildren(TimelineGameplay), *self.findChildren(SVEditorView)]:
                 if view.isVisible() and view.underMouse():
                     view.update()
-                    # Shift also widens a split layer's band to both rows,
-                    # which should not wait for the mouse to move either.
                     if (
                         isinstance(view, TimelineGameplay)
                         and view.drag_anchor_time is not None and view._drag_y is not None
                     ):
                         view._update_drag_selection()
-            # Falls through rather than returning True: nothing else treats
-            # Shift as consumed, and eating it here would be a silent change
-            # to every other Shift-modified gesture (Shift+click, Shift+drag).
         if self.drawing_dialog_active and kind==QEvent.MouseButtonPress:return super().eventFilter(watched,event)
         if kind==QEvent.Wheel:
             target = self._page_wheel_target(watched)
@@ -2998,9 +2575,6 @@ class MainWindow(QMainWindow):
                 angle=event.angleDelta();pixel=event.pixelDelta()
                 delta=angle.y() or angle.x() or pixel.y() or pixel.x()
                 if delta:
-                    # Snap is global per page: on the Editor page every open
-                    # chart view moves together; on Fancy Arranger it's just
-                    # self.timeline, as before.
                     on_editor_page = hasattr(self,"page_stack") and self.page_stack.currentWidget() is self.editor_page
                     if on_editor_page and hasattr(self,"editor_snap_combo"):
                         self._editor_change_snap_from_wheel(delta)
@@ -3008,16 +2582,6 @@ class MainWindow(QMainWindow):
                         self.timeline._change_snap_from_wheel(delta)
                 event.accept()
                 return True
-        # Fancy-Arranger-only: this selection belongs to the transform
-        # workflow on that page, so a click elsewhere (including anywhere on
-        # the Editor page) must not clear it just because it landed outside
-        # a whitelist of widgets. The whitelist missed the dock scrollbar and
-        # the sub-toolbar's sliders, so dragging Background Opacity or CS
-        # dropped the selection the slider was about to act on. The one
-        # deliberate deselect here is a press on the canvas that misses every
-        # note; the timeline clears its own on an empty click, and Esc too.
-        # A press on the empty space under the views lets go of the focused
-        # one (owner, 2026-10-08), as Esc does.
         if kind == QEvent.MouseButtonPress and event.button() == Qt.LeftButton and watched in (
                 getattr(self, "editor_views_layout", None) and self.editor_views_layout.parentWidget(),
                 getattr(self, "gimmick_views_layout", None) and self.gimmick_views_layout.parentWidget()):
@@ -3035,11 +2599,6 @@ class MainWindow(QMainWindow):
     def _toggle_playback_from_shortcut(self) -> None:
         if should_ignore_shortcut_focus(QApplication.focusWidget()):
             return
-        # The song list has its own player. This shortcut is application-wide,
-        # so it reaches the song list before `LibraryKeys` sees the KeyPress, and
-        # once a difficulty had been opened `self.document` stayed set: Space
-        # on the song list restarted the *editor's* song from the editor's
-        # playhead.
         if self.page_stack.currentIndex() == PAGE_LIBRARY:
             self._library.toggle_preview()
             return
@@ -3047,8 +2606,6 @@ class MainWindow(QMainWindow):
             self.toggle_playback()
 
     def _save_from_shortcut(self) -> None:
-        # Ctrl+S is the difficulty on screen, as in osu!'s editor: muscle
-        # memory should not write files the user is not looking at.
         if not should_ignore_shortcut_focus(QApplication.focusWidget()) and self.state is not None:
             self._save_states([self.state] if self.state.history.dirty else [])
 
@@ -3065,8 +2622,6 @@ class MainWindow(QMainWindow):
             ("save_all", self.save_shortcut),
             ("copy", self.copy_shortcut),
             ("paste", self.paste_shortcut),
-            # The Gimmick page's pair was missing here, so a rebound copy or
-            # paste key reached the Editor page and not the Gimmick page.
             ("copy", self.gimmick_copy_shortcut),
             ("paste", self.gimmick_paste_shortcut),
             ("resnap", self.resnap_shortcut),
@@ -3106,10 +2661,6 @@ class MainWindow(QMainWindow):
         self.hitsounds.enabled = self.settings.bool_value("audio/hitsounds_enabled", True)
         self.hitsounds.offset_ms = self.settings.int_value(
             "audio/hitsound_offset_ms", DEFAULT_HITSOUND_OFFSET_MS)
-        # Deliberately not defaulted to anything but zero. The lag between the
-        # position the backend reports and the sound reaching the speakers is a
-        # property of this machine's device and drivers, so the only honest
-        # shipped value is "none", with the user free to dial in their own.
         self.audio_output_offset_ms = self.settings.int_value("audio/output_offset_ms", 0)
         self._apply_appearance_settings()
 
@@ -3145,8 +2696,6 @@ class MainWindow(QMainWindow):
         """
         self.note_opacity_percent = self.settings.int_value(
             "appearance/note_opacity", NOTE_OPACITY_DEFAULT_PERCENT)
-        # Every chart view repaints below (set_note_opacity), so the flag
-        # needs no update() of its own.
         set_show_combo(self.settings.bool_value("appearance/show_combo", True))
         name = self.settings.string_value("appearance/skin", "")
         folder = None
@@ -3154,13 +2703,9 @@ class MainWindow(QMainWindow):
             root = skins_root(self.settings.string_value("library/songs_folder", ""))
             if root is not None and (root / name).is_dir():
                 folder = root / name
-        # The open map's own images over the skin's, as osu! plays it.
         state = getattr(self, "state", None)
         self._skin_beatmap = state.source_path.parent if state is not None else None
         self.skin = TaikoSkin(folder, self._skin_beatmap)
-        # Every view that draws a note, not just the gameplay preview: the
-        # chart layers draw the same don and kat, and a skin that changed one
-        # and not the other would read as a bug.
         for view in getattr(self, "_gameplay_views", ()):
             view.set_skin(self.skin)
         for view in getattr(self, "_chart_views", ()):
@@ -3174,7 +2719,6 @@ class MainWindow(QMainWindow):
             self.canvas.animate_transforms = self.settings.bool_value("appearance/transform_animation", True)
         self._sync_backdrops()
         self._apply_view_opacity()
-        # getattr: this first runs before the song list's page is built.
         if getattr(getattr(self, "_library", None), "chart_preview", None) is not None:
             self._library.apply_skin()
             self._library.set_chart_preview_share(self.settings.int_value(
@@ -3195,7 +2739,6 @@ class MainWindow(QMainWindow):
             if release is not None and getattr(release, "tag", "") != skipped:
                 updater.present_update(release, self.settings, self, self.restart_into_update)
 
-        # Held on self so Qt does not destroy the thread while it is running.
         self._update_check = updater.CheckThread(self)
         self._update_check.result.connect(finished)
         self._update_check.start()
@@ -3226,21 +2769,13 @@ class MainWindow(QMainWindow):
 
     def open_settings(self) -> None:
         dialog = SettingsDialog(self.settings, self.shortcuts, self)
-        # Applied from here because settings_dialog cannot import gui -- gui
-        # imports it. Same route ImageTraceDialog's result takes.
-        # The volume sliders are heard while they move; nothing is written
-        # until OK, and the re-apply below puts a cancelled change back.
         def live_volumes(_value=None):
             self._set_volumes(dialog.music_volume.value(), dialog.hitsound_volume.value())
         dialog.music_volume.valueChanged.connect(live_volumes)
         dialog.hitsound_volume.valueChanged.connect(live_volumes)
-        # Same for the backdrop's opacity; after exec the saved value is read
-        # back, which is the restore on Cancel and a no-op after OK.
         dialog.background_opacity.valueChanged.connect(self._sync_backdrops)
         dialog.view_opacity.valueChanged.connect(self._apply_view_opacity)
         dialog.song_select_preview.valueChanged.connect(self._library.set_chart_preview_share)
-        # The theme too, live as it is picked (owner, 2026-10-08: no restart);
-        # Cancel puts back the one the dialog opened on.
         opened_on = theme.active()
 
         def preview_theme(_index=None):
@@ -3249,9 +2784,6 @@ class MainWindow(QMainWindow):
                 theme.switch(name)
                 self.retheme()
         dialog.theme_combo.currentIndexChanged.connect(preview_theme)
-        # The opacity preview draws with the timeline's own note code, in
-        # whichever skin the combo shows. Loaded once per name so dragging the
-        # slider repaints without touching disk.
         previews: dict[str, TaikoSkin] = {}
 
         def paint_notes(painter, rect, name, percent):
@@ -3279,20 +2811,10 @@ class MainWindow(QMainWindow):
         root.setSpacing(7)
         self.setCentralWidget(central)
 
-        # Global header, shown on both pages: file/session actions that make
-        # sense regardless of which page you're on, plus the page tabs
-        # themselves (top-right). Difficulty/Play/Reset/AR/CS and the old
-        # file-dialog export are Fancy-Arranger-specific and live on that
-        # page instead -- see _build_fancy_arranger_page.
-        # In a frame of its own, which NSO draws as a window on its wallpaper
-        # (windose.app_chrome); every other theme sees the plain ground.
         self.app_header = QFrame()
         self.app_header.setObjectName("appHeader")
         header_row = QHBoxLayout(self.app_header)
         header_row.setContentsMargins(0, 0, 0, 0)
-        # Everything up to Settings scrolls sideways in a narrow window; the
-        # page tabs stay put. As one row the header alone was 1045px, wider
-        # than a window snapped to half a 1080p screen.
         header_actions = QWidget()
         header = QHBoxLayout(header_actions)
         header.setContentsMargins(0, 0, 0, 0)
@@ -3328,19 +2850,11 @@ class MainWindow(QMainWindow):
         self.export_new_difficulty_button.setEnabled(False)
         header.addWidget(self.export_new_difficulty_button)
 
-        # Quiet, not pink: a filled pink button is the page's one action (Save)
-        # or a choice that is on. With every header button filled, 49 controls
-        # on the Gimmick page were pink and none of them stood out.
         for button in (open_button, self.undo_button, self.redo_button,
                        self.export_new_difficulty_button):
             button.setProperty("role", "ghost")
 
-        # Which chart this is, in the header: the difficulty in pink (it is
-        # what tells two charts of one song apart), then artist - title and
-        # mapper, which elide first when the header runs out of room. The
-        # status message that used to sit here moved to the status bar.
         self.chart_version_label = QLabel()
-        # The difficulty name is the mapper's text: plain, not markup.
         self.chart_version_label.setTextFormat(Qt.PlainText)
         self.chart_version_label.setStyleSheet(f"color: {ACCENT_PINK}; font-weight: 700; padding-left: 10px;")
         header.addWidget(self.chart_version_label)
@@ -3348,17 +2862,11 @@ class MainWindow(QMainWindow):
         self.chart_title_label.setStyleSheet("color: #aeb8c5;")
         header.addWidget(self.chart_title_label, 1)
 
-        # Status/log line: the status bar, where the eye goes after acting.
-        # ElidedLabel keeps the full text as its tooltip when it does not fit.
         self.status = ElidedLabel(tr("MainWindow", "Open a map to begin."))
         self.status.setAlignment(
             Qt.AlignLeft | Qt.AlignVCenter
         )
-        # The mods in force, in osu!'s order, visible from every page -- the
-        # strip that sets them is on two of the four.
         self.mods_chip = QLabel()
-        # Outlined, not filled: a filled pink pill in this header is a button,
-        # and this one does nothing when clicked.
         self.mods_chip.setStyleSheet(
             "background: rgba(255, 102, 170, 34); color: #ff9dcc; border: 1px solid #ff66aa;"
             " border-radius: 4px; padding: 1px 6px; font-weight: 700;")
@@ -3376,8 +2884,6 @@ class MainWindow(QMainWindow):
         self.settings_button.clicked.connect(self.open_settings)
         header.addWidget(self.settings_button)
 
-        # Songs (the library browser you start on and Esc back to), then
-        # Editor, then Fancy Arranger. Tabs sit rightmost in the global header.
         self.library_page_button = QPushButton(tr("MainWindow", "Songs"))
         self.editor_page_button = QPushButton(tr("MainWindow", "Editor"))
         self.gimmick_page_button = QPushButton(tr("MainWindow", "Gimmick"))
@@ -3398,20 +2904,13 @@ class MainWindow(QMainWindow):
         self.page_button_group.addButton(self.misc_page_button, PAGE_MISC)
         self.library_page_button.setChecked(True)
         self.page_button_group.idClicked.connect(self._switch_page)
-        # A sheen crosses every page tab on hover: the app's own pages in the
-        # approved mockup (2026-10-07), all four since 2026-10-08 (owner).
         self._tab_sheens = [HoverSheen(button) for button in page_buttons]
-        # One segmented control, the same pill group as the speed and mod
-        # strips: four solid pink tabs read as four more actions. Wider
-        # padding than a segment's, since these are the app's navigation.
-        # Widths are pinned in showEvent, after the frame's sheet applies.
         self.page_tabs = segmented(page_buttons)
         self.page_tabs.setStyleSheet(
             SEGMENT_STYLE
             + "QFrame#segment QPushButton { padding: 5px 18px; font-size: 14px; }"
             + SEGMENT_GLIDE_STYLE
         )
-        # The checked pill slides to the new tab rather than jumping.
         self._tab_glide = SegmentGlide(self.page_tabs, page_buttons)
         header.addWidget(self.page_tabs)
 
@@ -3433,24 +2932,13 @@ class MainWindow(QMainWindow):
         self.page_stack.currentChanged.connect(lambda _index: size_stack_to_current(self.page_stack))
         size_stack_to_current(self.page_stack)
         root.addWidget(self.page_stack, 1)
-        # The page left slides away and the new one arrives (_show_page).
         self._page_slide = PageSlide(self.page_stack, "#191f29")
         self._build_status_bar()
 
-        # A transient toast for a refusal (see show_toast). Parented to
-        # page_stack rather than added through it, so it floats above
-        # whichever page is current as an ordinary un-managed child without
-        # joining the QStackedLayout -- one instance serves every page.
         self._build_toast()
-        # A ripple under the pointer on every button the window has built.
-        # Lazy: a button never pressed costs an event filter, no widget.
         self._ripples = [PressRipple(button) for button in self.findChildren(QPushButton)]
 
-        # Both pages' playback-speed button sets exist now; sync them once.
         self._change_playback_speed(1.0)
-        # And again now that the views exist: the first call happens with the
-        # audio settings, long before any view is built, so on startup nothing
-        # was there to hand the skin to.
         self._apply_appearance_settings()
 
         self.setStyleSheet(
@@ -3509,7 +2997,6 @@ class MainWindow(QMainWindow):
         on the right. Built after the pages, which own those widgets."""
         bar = self.statusBar()
         bar.setSizeGripEnabled(False)
-        # The page's own 8px gutter, or the message sits on the window edge.
         bar.setContentsMargins(8, 0, 8, 0)
         bar.addWidget(self.status, 1)
         bar.addPermanentWidget(self.gimmick_status_box)
@@ -3520,7 +3007,6 @@ class MainWindow(QMainWindow):
         self.editor_status_box.setVisible(index == PAGE_EDITOR)
         self.gimmick_status_box.setVisible(index == PAGE_GIMMICK)
 
-    # -- toast ---------------------------------------------------------------
 
     def _build_toast(self) -> None:
         """Build the one reusable overlay `show_toast` shows and hides.
@@ -3546,11 +3032,6 @@ class MainWindow(QMainWindow):
             }
             """
         )
-        # Opacity lives on a graphics effect rather than the stylesheet alpha:
-        # QPropertyAnimation needs a Qt property to animate, and "opacity" on
-        # QGraphicsOpacityEffect fades the label (background, text, border)
-        # together instead of requiring the background and text alpha to be
-        # animated in step.
         self._toast_opacity = QGraphicsOpacityEffect(self._toast)
         self._toast_opacity.setOpacity(1.0)
         self._toast.setGraphicsEffect(self._toast_opacity)
@@ -3560,12 +3041,10 @@ class MainWindow(QMainWindow):
         self._toast_hide_timer.setSingleShot(True)
         self._toast_hide_timer.timeout.connect(self._start_toast_fade)
 
-        # Out faster than in (mockup, 2026-10-09): 160ms, was 400.
         self._toast_fade = QPropertyAnimation(self._toast_opacity, b"opacity", self)
         self._toast_fade.setDuration(160)
         self._toast_fade.setEndValue(0.0)
         self._toast_fade.finished.connect(self._toast.hide)
-        # In: it rises 16px with a slight overshoot as it fades up.
         self._toast_rise = QPropertyAnimation(self._toast, b"pos", self)
         self._toast_rise.setDuration(340)
         self._toast_rise.setEasingCurve(QEasingCurve.OutBack)
@@ -3594,7 +3073,6 @@ class MainWindow(QMainWindow):
         self._toast.show()
         self._toast.raise_()
         if arriving and not reduced_motion():
-            # A replacement swaps its text in place; only a new toast rises.
             rest = self._toast.pos()
             self._toast_rise.stop()
             self._toast_rise.setStartValue(rest + QPoint(0, 16))
@@ -3619,8 +3097,6 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        # Guarded: resize events can fire (from the initial self.resize() /
-        # setCentralWidget()) before _build_ui has reached _build_toast.
         if hasattr(self, "_toast"):
             self._position_toast()
 
@@ -3635,9 +3111,6 @@ class MainWindow(QMainWindow):
         page_layout.setContentsMargins(0, 0, 0, 0)
         page_layout.setSpacing(7)
 
-        # The row is ~1800px of controls, and as a plain layout that was the
-        # whole window's minimum width: anything narrower ran off the screen.
-        # In a scroll area it keeps its one line and scrolls sideways instead.
         sub_toolbar_row = QWidget()
         sub_toolbar = QHBoxLayout(sub_toolbar_row)
         sub_toolbar.setContentsMargins(0, 0, 0, 0)
@@ -3649,13 +3122,9 @@ class MainWindow(QMainWindow):
         self.reset_button = QPushButton(tr("MainWindow", "Reset Applied Transforms"))
         self.reset_button.clicked.connect(self.reset_applied)
         self.reset_button.setFocusPolicy(Qt.NoFocus)
-        # Quiet: the row has one action, Export. Reset is a way back, not the
-        # thing the page is for.
         self.reset_button.setProperty("role", "ghost")
         self.reset_button.setStyleSheet("QPushButton { border: 1px solid #3a4554; }")
 
-        # What it does: writes the transformed notes as a new .osu beside this
-        # one. Saving over this difficulty is the header's Save (Ctrl+S).
         self.export_button = QPushButton(tr("MainWindow", "Export as new difficulty…"))
         self.export_button.setToolTip(tr("MainWindow", "Write the transformed notes to a new .osu difficulty next to this one"))
         self.export_button.clicked.connect(self.export_map)
@@ -3674,30 +3143,15 @@ class MainWindow(QMainWindow):
         self.difficulty_combo.currentIndexChanged.connect(self._difficulty_changed)
         self.difficulty_combo.setToolTip(tr("MainWindow", "Difficulty"))
         sub_toolbar.addWidget(self.difficulty_combo)
-        # Play lives in the Timeline dock's transport, as on the other pages;
-        # the button stays (Space and the tests drive it) but not in this row.
         self.play_button.hide()
-        # Reset and Export are added once, at the far end (after Layout): a
-        # second addWidget of a widget already in the row makes Qt free its old
-        # item behind PySide's back, and the wrapper PySide keeps for it (made
-        # when this row was attached) then claims freed memory. The next Qt
-        # object allocated there reached eventFilter as a QWidgetItem -- an
-        # access violation inside show(), about one test_gimmick_editor run in six.
         self.approach_rate_control=DifficultyValueControl("AR",10.0,"Approach Rate: 0 is slowest, 10 is fastest. Export default is 10.00.")
         self.circle_size_control=DifficultyValueControl("CS",7.0,"Circle Size: 0 is biggest, 10 is smallest. Starts at the map's own CS.")
         sub_toolbar.addWidget(self.approach_rate_control)
         sub_toolbar.addWidget(self.circle_size_control)
 
-        # Every box but the canvas is a dock: moved to any edge, floated, closed
-        # and brought back from the Layout menu, with the arrangement kept
-        # between sessions (fancy/dock_state). Qt's own QDockWidget, inside a
-        # QMainWindow of the page's own -- no dependency, and dragging,
-        # floating and snapping come with it.
         docks = QMainWindow(page)
         docks.setWindowFlags(Qt.Widget)
         docks.setDockOptions(QMainWindow.AnimatedDocks | QMainWindow.AllowNestedDocks | QMainWindow.AllowTabbedDocks)
-        # The Transform dock takes the full height beside the canvas, as in
-        # the mockup, rather than stopping at the timeline.
         docks.setCorner(Qt.BottomRightCorner, Qt.RightDockWidgetArea)
         self.fancy_docks = docks
         self._style_fancy_docks()
@@ -3712,8 +3166,6 @@ class MainWindow(QMainWindow):
 
         right = QWidget()
         self.transform_controls_panel = right
-        # The panel keeps the width its widest label needs; the dock around it
-        # scrolls instead, so a small window scrolls rather than clipping.
         right.setMinimumWidth(340)
         right.setStyleSheet(TILE_GRID_STYLE)
         right_layout = QVBoxLayout(right)
@@ -3745,12 +3197,9 @@ class MainWindow(QMainWindow):
         sub_toolbar.addWidget(self.fancy_layout_button)
         sub_toolbar.addWidget(self.reset_button)
         sub_toolbar.addWidget(self.export_button)
-        # Wrapped once the row is full: scroll_row sizes itself from it.
         page_layout.insertWidget(0, scroll_row(sub_toolbar_row))
 
         self.mode_combo = QComboBox()
-        # Item data is the stable mode identifier. The display text is localized,
-        # so mode logic reads currentData() and never currentText().
         self.mode_combo.addItem(tr("MainWindow", "All Notes"), "all")
         self.mode_combo.addItem(tr("MainWindow", "Split Don / Kat"), "split")
         self.mode_combo.currentIndexChanged.connect(
@@ -3772,8 +3221,6 @@ class MainWindow(QMainWindow):
         mode_row.addWidget(segmented(list(self.mode_buttons.values())))
         self.mode_combo.currentIndexChanged.connect(self._sync_mode_buttons)
         self._sync_mode_buttons()
-        # Beside the Don/Kat pills, and only in Split: it is what Split is for.
-        # On the mode row it pushed the row wider than the dock and overlapped.
         self.swap_don_kat_button = QPushButton(tr("MainWindow", "Swap Don ↔ Kat"))
         self.swap_don_kat_button.setVisible(False)
         self.swap_don_kat_button.setProperty("role", "ghost")
@@ -3783,9 +3230,6 @@ class MainWindow(QMainWindow):
         mode_row.addStretch(1)
         right_layout.addLayout(mode_row)
 
-        # Split's "which half am I editing" as sub-pills under the mode. The
-        # tab widget stays the model (one page per group, as _spec reads it);
-        # its own tab bar is hidden and these drive it.
         self.split_side_buttons = [QPushButton(tr("MainWindow", "Don")), QPushButton(tr("MainWindow", "Kat"))]
         for index, button in enumerate(self.split_side_buttons):
             button.setCheckable(True)
@@ -3793,8 +3237,6 @@ class MainWindow(QMainWindow):
         self.split_side_pills = segmented(self.split_side_buttons)
         side_row = QHBoxLayout()
         side_row.addWidget(self.split_side_pills)
-        # The pill group's height, so the two read as one row of buttons
-        # rather than a short ghost button beside a taller pill.
         self.swap_don_kat_button.setFixedHeight(self.split_side_pills.sizeHint().height())
         side_row.addWidget(self.swap_don_kat_button)
         side_row.addStretch(1)
@@ -3814,9 +3256,6 @@ class MainWindow(QMainWindow):
         self.apply_button.setFocusPolicy(Qt.NoFocus)
         self.apply_button.setEnabled(False)
         right_layout.addWidget(self.apply_button)
-        # "Apply All Changes to Original File" is gone: a transform is one undo
-        # step, which marks the difficulty changed, and the header's Save writes
-        # it to this file with the same backup -- the button was Save twice.
         save_hint = QLabel(tr("MainWindow", "Transforming is one undo step. Save (Ctrl+S) writes it to this difficulty's file, with a backup."))
         save_hint.setWordWrap(True)
         save_hint.setStyleSheet("color: #7d8794; font-size: 11px;")
@@ -3831,9 +3270,6 @@ class MainWindow(QMainWindow):
         self.fancy_transform_dock = QDockWidget(tr("MainWindow", "Transform"), docks)
         self.fancy_transform_dock.setObjectName("fancy_transform_dock")
         self.fancy_transform_dock.setWidget(transform_scroll)
-        # Never narrower than the panel it holds: a saved layout from when the
-        # panel was sized differently restored the dock at ~190px, and the
-        # shape tiles and every number box were cut off at its edge.
         self.fancy_transform_dock.setMinimumWidth(
             right.minimumWidth() + transform_scroll.verticalScrollBar().sizeHint().width() + 4)
         docks.addDockWidget(Qt.RightDockWidgetArea, self.fancy_transform_dock)
@@ -3843,13 +3279,9 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(6, 6, 6, 6)
         layout.setSpacing(6)
 
-        # Both rows of this dock scroll sideways rather than holding the
-        # window open: together they were 974px of its minimum width.
         timeline_controls_row = QWidget()
         timeline_controls = QHBoxLayout(timeline_controls_row)
         timeline_controls.setContentsMargins(0, 0, 0, 0)
-        # The same snap slider as the Editor and Gimmick pages, with its own
-        # "Snap" caption; each page keeps its own divisor, as before.
         self.snap_combo = SnapSlider(4)
         self.snap_combo.currentIndexChanged.connect(self._snap_changed)
         timeline_controls.addWidget(self.snap_combo)
@@ -3857,8 +3289,6 @@ class MainWindow(QMainWindow):
         self.timeline_info = QLabel(self._timeline_info_text("--", "--", "1/4"))
         self.timeline_info.setStyleSheet("color: #aeb8c5; padding-left: 10px;")
         timeline_controls.addWidget(self.timeline_info, 1)
-        # The wheel's three steps as key caps, not a sentence at the end of
-        # the info line.
         hints = QWidget()
         hints.setStyleSheet(TILE_GRID_STYLE)
         hint_row = QHBoxLayout(hints)
@@ -3872,9 +3302,6 @@ class MainWindow(QMainWindow):
         layout.addWidget(scroll_row(timeline_controls_row))
 
         self.timeline = TimelineGameplay()
-        # Drawn as the Editor's chart views are -- notes on a centred row, the
-        # ticks either side (owner, 2026-10-08): it was the one chart view
-        # still on the old bottom baseline.
         self.timeline.set_symmetric(True, editor_view=False)
         self.timeline.selection_changed.connect(self._selection_changed)
         self.timeline.selection_finalized.connect(self._selection_finalized)
@@ -3883,41 +3310,23 @@ class MainWindow(QMainWindow):
         self._register_chart_view(self.timeline)
         self._share_kiai_bands(self.timeline, sv=False)
         layout.addWidget(self.timeline, 0)
-        # Time+percentage, the kiai/bookmark bar, and playback controls all
-        # in one row -- matches the Editor page's own strip layout, per
-        # owner feedback that this row previously had the timing bar split
-        # out on its own and was missing the percentage the Editor strip has.
         timeline_row_widget=QWidget()
         timeline_row=QHBoxLayout(timeline_row_widget);timeline_row.setContentsMargins(0,0,0,0);timeline_row.setSpacing(5)
         time_area=QWidget()
         time_area_layout=QHBoxLayout(time_area);time_area_layout.setContentsMargins(0,0,0,0);time_area_layout.addStretch()
         self.timeline_time=QLabel("00:00:000   0.0%");self.timeline_time.setAlignment(Qt.AlignCenter);self.timeline_time.setStyleSheet("font-size:18px;font-weight:700;");time_area_layout.addWidget(self.timeline_time)
         steady_readout(self.timeline_time)
-        # Wide enough for the longest readout this label ever shows, measured
-        # in its own font rather than assumed in pixels. Polished first, or the
-        # measurement uses the inherited font instead of the 18px one above.
         self.timeline_time.ensurePolished()
         time_area.setMinimumWidth(self.timeline_time.fontMetrics().horizontalAdvance("00:00:000   100.0%") + 24)
         time_area_layout.addStretch();timeline_row.addWidget(time_area)
 
-        # Same widget type as the Editor page's timing bar (TimingOverviewBar
-        # can only live in one layout at a time, so this is a second
-        # instance, kept in sync wherever self.timing_bar is updated -- see
-        # self._timing_bars).
         self.fancy_timing_bar = TimingOverviewBar()
         self.fancy_timing_bar.seek_requested.connect(self.seek_audio)
         timeline_row.addWidget(self.fancy_timing_bar, 1)
         self._timing_bars.append(self.fancy_timing_bar)
-        # Right-click-scrub target for a live drag-selection in self.timeline
-        # -- see TimeAxisMixin._press_is_on_timing_bar. Set here, once
-        # fancy_timing_bar exists, rather than at self.timeline's own
-        # construction above.
         self.timeline.timing_bar = self.fancy_timing_bar
 
         self.timeline_play_button=QPushButton("▶");self.timeline_play_button.clicked.connect(self.toggle_playback);timeline_row.addWidget(self.timeline_play_button)
-        # Song select's morphing play/pause (owner, 2026-10-09). The text
-        # still flips between ▶ and ❚❚ -- it is what the row's widths are
-        # measured from -- but drawn invisible, under PlayPauseGlyph.
         self.timeline_play_button.setStyleSheet("QPushButton { color: transparent; }")
         self.fancy_play_glyph = PlayPauseGlyph(self.timeline_play_button, "#17191f", "#17191f")
         self.playback_speed_buttons=[]
@@ -3932,12 +3341,8 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.fancy_density)
         self._density_views.append(self.fancy_density)
 
-        # "&&": a single & in a dock title is taken as a mnemonic and vanishes.
         self.fancy_timeline_dock = QDockWidget(tr("MainWindow", "Timeline & playback").replace("&", "&&"), docks)
         self.fancy_timeline_dock.setObjectName("fancy_timeline_dock")
-        # Scrolls rather than holding the page open, as the Transform dock's
-        # panel does: its four rows were 242px of a window that has to fit
-        # half of a 1080p screen's height.
         timeline_scroll = QScrollArea()
         timeline_scroll.setWidgetResizable(True)
         timeline_scroll.setFrameShape(QFrame.NoFrame)
@@ -3955,8 +3360,6 @@ class MainWindow(QMainWindow):
         if isinstance(saved, (QByteArray, bytes)) and saved:
             docks.restoreState(QByteArray(saved))
         else:
-            # Sizes only mean anything once the page is laid out, so the first
-            # open gets them on the next pass of the event loop.
             QTimer.singleShot(0, self._size_fancy_docks)
         layout_menu = QMenu(self.fancy_layout_button)
         layout_menu.aboutToShow.connect(lambda: self._fill_fancy_layout_menu(layout_menu))
@@ -4003,22 +3406,15 @@ class MainWindow(QMainWindow):
 
     def _switch_page(self, index: int) -> None:
         current = self.page_stack.currentIndex()
-        # Leaving the editor for the song list is the same door Esc uses, so
-        # it asks the same question and tears down the same views.
         if index == PAGE_LIBRARY and current != PAGE_LIBRARY and not self._leave_editor():
             self._show_page(current)
             return
-        # "No" in the gimmick entry dialog means stay where you were.
         if index == PAGE_GIMMICK and not self._enter_gimmick_page():
             self._show_page(current)
             return
-        # Clicking the Editor tab directly (not "Edit This Difficulty")
-        # skips _activate_state, so a difficulty whose views were torn down
-        # by an earlier _leave_editor never gets them back on its own.
         if index == PAGE_EDITOR and self.state is not None:
             self._ensure_default_editor_views(self.state)
         if index == PAGE_MISC:
-            # Read off whichever difficulty is open now, not the last visit's.
             self.misc_page.refresh()
         if index != current:
             self._click_page_change()
@@ -4116,8 +3512,6 @@ class MainWindow(QMainWindow):
         before = self.page_stack.currentWidget().grab() if sliding else None
         self.page_stack.setCurrentIndex(index)
         if sliding:
-            # Laid out before it is photographed: a page whose views were
-            # just built still has its layout requests queued.
             for _ in range(2):
                 QApplication.sendPostedEvents(None, QEvent.LayoutRequest)
             self._page_slide.play(before, self.page_stack.currentWidget().grab(), 1 if index > leaving else -1)
@@ -4125,28 +3519,18 @@ class MainWindow(QMainWindow):
         if button is not None:
             button.setChecked(True)
         self._sync_status_bar(index)
-        self._sync_mod_controls()  # the mods chip is off song select
-        # Which toolbox owns the number keys is a property of the page.
+        self._sync_mod_controls()
         self._tool_state.refresh_tool_shortcut_scope()
-        # So is which difficulty is heard: the Play choice is the Editor
-        # page's, and `_hitsound_state` reads the page to decide.
         if getattr(self, "state", None) is not None:
             self._apply_hitsound_source()
         if index == PAGE_LIBRARY and self.player.playbackState() == QMediaPlayer.PlayingState:
             self.toggle_playback()
         if index == PAGE_LIBRARY:
-            # Arrows step through the songs straight away, no click first.
             self._library.song_list.setFocus()
             state = getattr(self, "state", None)
             if leaving != PAGE_LIBRARY and state is not None and state.source_path is not None:
-                # The list back on the chart being edited: a song picked here
-                # and then left by the Editor tab stayed selected, under the
-                # edited song's music.
                 self._library.select_chart(state.source_path)
             if leaving != PAGE_LIBRARY and state is not None and state.audio_path is not None:
-                # The song goes on from the playhead, on the library's own
-                # player: 1.00x and the track's own pitch whatever speed or
-                # rate mod the editor was at.
                 self._library.continue_song(
                     state.audio_path, round(self.timeline.current_time),
                     editor_timeline_metadata(state.document)[1])
@@ -4164,9 +3548,6 @@ class MainWindow(QMainWindow):
         """
         back = QKeySequence(self.shortcuts.sequence("back_to_songs"))
         if not back.isEmpty() and QKeySequence(event.keyCombination()) == back:
-            # A focused view is let go of first, and the next Esc goes back
-            # (owner, 2026-10-08) -- the same one-step-at-a-time order as a
-            # selection, which the view itself clears before this.
             if self._unfocus_views():
                 event.accept()
                 return
@@ -4270,9 +3651,6 @@ class MainWindow(QMainWindow):
             return
         if closing:
             order = [(kind, value.view_type if kind == "view" else value) for kind, value in order]
-            # The layers are rebuilt on the next visit, and noting the order
-            # again then would overwrite this with one the closed bands are
-            # already missing from.
             self._gimmick_built_for = None
         self._gimmick_orders[built_for] = order
 
@@ -4302,8 +3680,6 @@ class MainWindow(QMainWindow):
         for index, frame in enumerate(placed):
             self.gimmick_views_layout.removeWidget(frame)
             self.gimmick_views_layout.insertWidget(index, frame)
-        # "First" is what the tool row and copy/paste follow; keep the list
-        # in the order the screen shows.
         self._gimmick_views.sort(key=self.gimmick_views_layout.indexOf)
 
     def _confirm_leaving_editor(self) -> bool:
@@ -4348,20 +3724,7 @@ class MainWindow(QMainWindow):
         return False
 
     def closeEvent(self, event) -> None:
-        # Same guard as Esc: quitting is the other way to walk away from
-        # unwritten edits, and it is the one that cannot be undone.
-        #
-        # spontaneous() gates it: True only when the close came from the
-        # window manager (the X button, Alt+F4) -- someone quitting. A
-        # programmatic close() is code tidying up, including every test's
-        # teardown, and a modal prompt there has nobody to answer it.
         if not event.spontaneous() or self._confirm_leaving_editor():
-            # The render loop is a 4ms PreciseTimer, which Windows serves from
-            # WINMM's multimedia-timer thread posting into the main queue. A
-            # closed window whose object has not been collected yet kept
-            # rendering, and a few dozen of them starved the main thread of
-            # its own event-queue lock: test_gimmick_editor hung forever in
-            # ScrollBarWheelTests.setUp, the 33rd window of the module.
             self.gameplay_render_timer.stop()
             if self._vblank is not None:
                 self._vblank.stop()
@@ -4403,12 +3766,10 @@ class MainWindow(QMainWindow):
             return
         app.removeEventFilter(self)
         if hasattr(self, "misc_page"):
-            # A system-wide key: held past close, the next window cannot have it.
             self.misc_page.release()
         try:
             app.focusChanged.disconnect(self._editor_view_focus_changed)
         except (RuntimeError, TypeError):
-            # Already disconnected, or the C++ side is gone.
             pass
 
     def _audio_failed(self, _error, message: str) -> None:
@@ -4435,7 +3796,6 @@ class MainWindow(QMainWindow):
         self.player.setSource(QUrl())
         self.player.shutdown()
 
-    # -- Song library page --------------------------------------------------
 
     def _library_cache_path(self) -> Path:
         """Where the song index lives: <AppData>/jimmyreturnz/TaikoFancyArranger.
@@ -4452,9 +3812,6 @@ class MainWindow(QMainWindow):
         root = QStandardPaths.writableLocation(QStandardPaths.AppDataLocation)
         return Path(root or str(Path.home())) / "song_index.json"
 
-    # Read/write pass-throughs for the library widgets and scan state: the
-    # test suite (and main()) reach for these directly on the window, so
-    # LibraryPageController keeps owning them while these forward the name.
     @property
     def song_list(self): return self._library.song_list
     @property
@@ -4486,7 +3843,6 @@ class MainWindow(QMainWindow):
     @property
     def original_metadata_check(self): return self._library.original_metadata_check
 
-    # -- Editor page: page switcher + multi-difficulty view stacking --------
 
     def _new_backdrop_page(self) -> MapBackdrop:
         """A page floored with the active map's faded background; the Editor
@@ -4534,14 +3890,13 @@ class MainWindow(QMainWindow):
         for buttons in getattr(self, "_mod_buttons", ()):
             for mod, button in buttons.items():
                 button.setStyleSheet(mod_pill_style(mod))
-        self._apply_view_opacity()  # the frames' grounds are computed colours
+        self._apply_view_opacity()
         for bar in (*self.findChildren(TimingOverviewBar), *self.findChildren(DensityOverview)):
             bar.static_layer_dirty = True
         for backdrop in getattr(self, "_backdrops", ()):
             backdrop._baked = None
         for control in self.findChildren(DifficultyValueControl):
             control.fit_value_box()
-        # Pens the views build once, some of them in screen colours.
         for view in (*self.findChildren(TimelineGameplay), *self.findChildren(SVEditorView),
                      *self.findChildren(GameplayViewerView)):
             view.restyle_pens()
@@ -4549,7 +3904,6 @@ class MainWindow(QMainWindow):
         if hasattr(self, "fancy_docks"):
             self._style_fancy_docks()
             windose.dress_docks((self.fancy_transform_dock, self.fancy_timeline_dock))
-        # Drawn once into pixmaps, in the colours of the theme they were made in.
         for tile in self.findChildren(QToolButton, "shapeTile"):
             tile.setIcon(shape_icon(tile.property("shapeName")))
         for widget in QApplication.allWidgets():
@@ -4560,7 +3914,7 @@ class MainWindow(QMainWindow):
         opacity (the setting, or `percent` while Settings is previewing one).
         Cheap when neither changed: they compare first."""
         if not hasattr(self, "_backdrops"):
-            return  # the first appearance pass runs before any page exists
+            return
         path = self.current_background_path
         if percent is None:
             percent = self.settings.int_value("appearance/background_opacity", BACKDROP_OPACITY_DEFAULT_PERCENT)
@@ -4574,11 +3928,6 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
 
-        # Editor page's own viewing-controls strip, left to right: beat-snap
-        # (drives every open chart view together, not just one), merged
-        # time+percentage, the timing bar (kiai/bookmarks/SV/BPM -- relocated
-        # here from the old shared player deck, not rebuilt), play and the
-        # mods. Speed is in the status bar.
         strip = QHBoxLayout()
         strip.setSpacing(6)
 
@@ -4595,12 +3944,8 @@ class MainWindow(QMainWindow):
         strip.addWidget(self.timing_bar, 1)
         self._timing_bars.append(self.timing_bar)
 
-        # Tool-row padding, not the window sheet's 8px/16px: this strip
-        # carries a snap combo, the readout, the timing bar, play and the mods.
-        # The speeds live in the status bar, beside View size.
         self.editor_play_button = QPushButton("▶")
         self.editor_play_button.setFocusPolicy(Qt.NoFocus)
-        # Morphs like the Fancy Arranger's; the typed text stays for width.
         self.editor_play_button.setStyleSheet(TOOL_BUTTON_STYLE + " QPushButton { color: transparent; }")
         self.editor_play_glyph = PlayPauseGlyph(self.editor_play_button, "#17191f", "#17191f")
         self.editor_play_button.clicked.connect(self.toggle_playback)
@@ -4614,15 +3959,7 @@ class MainWindow(QMainWindow):
             button.clicked.connect(lambda checked=False, r=rate: self._choose_speed(r))
             self.editor_playback_speed_buttons.append(button)
         self._build_mod_strip(strip)
-        # Widths for this row are equalized in showEvent (see there): derived
-        # from the polished labels instead of hard-coded pixels, which stopped
-        # fitting the moment the UI font grew.
 
-        # Every open view at once rather than a grip on each frame: the page
-        # stacks views of one song and reading them together only works while
-        # they share a scale, which is the same argument that makes zoom
-        # page-level (see _zoom_changed). Fixed rather than minimum, so a view
-        # cannot quietly grow past the size that was asked for.
         self.editor_view_height_spin = QSpinBox()
         self.editor_view_height_spin.setRange(TimelineGameplay.MIN_HEIGHT, 600)
         self.editor_view_height_spin.setSingleStep(10)
@@ -4630,27 +3967,19 @@ class MainWindow(QMainWindow):
         self.editor_view_height_spin.setValue(self.settings.int_value(
             "editor/view_height", TimelineGameplay.DEFAULT_VIEW_HEIGHT))
         self.editor_view_height_spin.valueChanged.connect(self._editor_view_height_changed)
-        # The status bar (see _build_status_bar) shows this only while this
-        # page is. It held a "Hitsounds from" choice as well until 2026-10-07;
-        # the owner dropped it, and hitsounds follow the view being edited.
         self.editor_status_box = QWidget()
         status_row = QHBoxLayout(self.editor_status_box)
         status_row.setContentsMargins(0, 0, 0, 0)
         status_row.setSpacing(4)
 
-        # The label is here rather than in the tooltip because a bare number
-        # box says nothing about what it is a number of.
         height_box = QWidget()
         height_row = QHBoxLayout(height_box)
         height_row.setContentsMargins(0, 0, 0, 0)
         height_row.setSpacing(4)
         height_row.addWidget(QLabel(tr("MainWindow", "View size")))
         height_row.addWidget(self.editor_view_height_spin)
-        # Speed beside View size, at the bottom (owner, 2026-10-24): the strip
-        # above gives the width it took to the timing bar.
         status_row.addWidget(segmented([*self.editor_playback_speed_buttons, self._custom_rate_button()]))
         status_row.addWidget(height_box)
-        # A stepper nobody reaches for often: quiet, like the rest of the bar.
         for button in height_box.findChildren(QPushButton):
             button.setProperty("role", "ghost")
 
@@ -4660,7 +3989,6 @@ class MainWindow(QMainWindow):
         scroll.setWidgetResizable(True)
         views_container = QWidget()
         self.editor_views_layout = QVBoxLayout(views_container)
-        # Edge to edge: see EditorViewFrame.FRAME_STYLE.
         self.editor_views_layout.setContentsMargins(0, 0, 0, 0)
         self.editor_views_layout.setSpacing(0)
         self.editor_views_layout.addStretch(1)
@@ -4671,29 +3999,15 @@ class MainWindow(QMainWindow):
         layout.addWidget(scroll, 1)
         layout.addWidget(add_view_row(self._open_add_view_dialog))
 
-        # Global, not per-view: applies to whichever view has focus. Only
-        # one of these two rows is visible at a time (chart vs SV).
         layout.addWidget(see_through_row(self._tool_state.build_global_tool_row()))
         layout.addWidget(see_through_row(self._tool_state.build_global_sv_tool_row()))
 
-        # Difficulty (source path) -> that group's QVBoxLayout. Views append
-        # to the bottom of their difficulty's group and are never movable;
-        # new difficulties get a new group appended at the bottom of the stack.
         self._editor_view_groups: dict[Path, QVBoxLayout] = {}
         self._editor_views: list[EditorViewFrame] = []
-        # What was open when the song list was last visited, per difficulty
-        # opened, for this session only: (type, difficulty, locked), top to
-        # bottom. Going back to the song list ends the page's views, and
-        # coming back used to rebuild a bare chart + SV pair -- every view
-        # opened and ordered by hand was gone.
         self._session_views: dict[Path, list[tuple[str, Path, bool]]] = {}
-        # The gimmick page's band order per paired difficulty, likewise:
-        # ("layer", layer_id) or ("view", frame-or-type) -- see
-        # `_gimmick_band_order`.
         self._gimmick_orders: dict[Path, list[tuple[str, object]]] = {}
         return page
 
-    # -- Gimmick page ---------------------------------------------------------
 
     def _build_gimmick_page(self) -> QWidget:
         """The gimmick editor's six layers, in the Editor page's own stack.
@@ -4707,9 +4021,6 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
 
-        # Same viewing-controls strip the Editor page has, with its own widget
-        # instances: a QWidget lives in exactly one layout, so these cannot be
-        # the Editor page's own (see self._timing_bars on the same point).
         strip = QHBoxLayout()
         strip.setSpacing(6)
 
@@ -4745,29 +4056,18 @@ class MainWindow(QMainWindow):
 
         layout.addWidget(scroll_row(opaque_strip(strip)))
 
-        # Which file is edited and whose timing it follows: the status bar,
-        # shown only on this page (see _build_status_bar). It was a row of
-        # its own between the strip and the layers, and every pixel of this
-        # page's height is a layer's.
         self.gimmick_status_box = QWidget()
         status_row = QHBoxLayout(self.gimmick_status_box)
         status_row.setContentsMargins(0, 0, 0, 0)
         status_row.setSpacing(6)
         self.gimmick_status = QLabel()
-        self.gimmick_status.setTextFormat(Qt.PlainText)  # file names, not markup
+        self.gimmick_status.setTextFormat(Qt.PlainText)
         status_row.addWidget(self.gimmick_status)
-        # The entry question is asked once and then remembered forever, so
-        # without this there was no way to correct the answer -- including the
-        # common one of pairing before the properly-timed difficulty existed.
         self.gimmick_reference_button = QPushButton(tr("MainWindow", "Timing Reference..."))
         self.gimmick_reference_button.setFocusPolicy(Qt.NoFocus)
         self.gimmick_reference_button.clicked.connect(self._change_gimmick_reference)
         self.gimmick_reference_button.setProperty("role", "ghost")
         status_row.addWidget(self.gimmick_reference_button)
-        # The Editor page's View size, for the layer bands (owner, 2026-10-09):
-        # every band at once, for the same reason as there -- the six layers
-        # are read together, so they share a height. Its own setting, since a
-        # band and a full Editor view want different sizes.
         self.gimmick_view_height_spin = QSpinBox()
         self.gimmick_view_height_spin.setRange(TimelineGameplay.MIN_HEIGHT, 600)
         self.gimmick_view_height_spin.setSingleStep(10)
@@ -4775,15 +4075,12 @@ class MainWindow(QMainWindow):
         self.gimmick_view_height_spin.setValue(self.settings.int_value(
             "gimmick/view_height", self.GIMMICK_LAYER_HEIGHT))
         self.gimmick_view_height_spin.valueChanged.connect(self._gimmick_view_height_changed)
-        # As on the Editor page: speed at the bottom, left of View size.
         status_row.addWidget(segmented([*self.gimmick_playback_speed_buttons, self._custom_rate_button()]))
         status_row.addWidget(QLabel(tr("MainWindow", "View size")))
         status_row.addWidget(self.gimmick_view_height_spin)
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
-        # Kept, because every visit to this page rebuilds all six layers and a
-        # rebuilt layout starts scrolled to the top -- see `_open_gimmick_layers`.
         self.gimmick_scroll = scroll
         views_container = QWidget()
         self.gimmick_views_layout = QVBoxLayout(views_container)
@@ -4795,16 +4092,9 @@ class MainWindow(QMainWindow):
         add_view_on_empty_right_click(views_container, self._open_gimmick_add_view_dialog)
         smooth(scroll)
         layout.addWidget(scroll, 1)
-        # Adds to the layer stack rather than to a difficulty group: the
-        # gimmick page edits one difficulty, so there is one place it can go.
         self.gimmick_add_view_button = add_view_row(self._open_gimmick_add_view_dialog)
         layout.addWidget(self.gimmick_add_view_button)
 
-        # One row per layer, only ever one visible: clicking a layer brings up
-        # that layer's own toolbox. Six rows and not three shared ones because
-        # the same word means a different structure per layer -- Don is a fake
-        # slider in layer 2 and a barline note in layer 3 -- and because the
-        # two gimmick SV layers carry tools the plain SV layer does not.
         self.gimmick_tool_rows: dict[str, QWidget] = {}
         self.gimmick_tool_buttons: dict[str, dict[str, QPushButton]] = {}
         self._gimmick_row_buttons: list[QPushButton] = []
@@ -4817,8 +4107,6 @@ class MainWindow(QMainWindow):
         self._gimmick_views: list[EditorViewFrame] = []
         return page
 
-    # Per layer: (tool id, label). The digit is the button's position, so 1-N
-    # line up with the shortcut keys whatever the layer.
     GIMMICK_TOOLSETS = {
         "chart": (
             ("select", "Select"), ("don", "Don"), ("kat", "Kat"), ("finisher", "Finisher"),
@@ -4847,10 +4135,6 @@ class MainWindow(QMainWindow):
             ("select", "Select"), ("green_line", "Green Line"), ("function", "Function"),
             ("scale", "Scale SV"),
         ),
-        # Both tools act on a dragged range rather than on a click: Kiai sets
-        # the flag across it, Volume sweeps hitsound volume over it. Kiai used
-        # to live in the fake-slider layer, which was never where it belonged --
-        # a kiai section is read against every layer at once.
         "kiai_sound": (
             ("select", "Select"), ("kiai", "Kiai"), ("volume", "Volume"),
         ),
@@ -4867,10 +4151,6 @@ class MainWindow(QMainWindow):
         layout = QHBoxLayout(row)
         layout.setContentsMargins(4, 4, 4, 4)
         layout.setSpacing(4)
-        # Literal tr() calls, one per caption -- see AddViewDialog on why a
-        # dict lookup here would escape the i18n coverage gate. The two gimmick
-        # object layers say what their tools build: the same "Don" writes a fake
-        # slider in one and a run of red lines in the other.
         if layer_id.startswith("sv_"):
             caption = tr("MainWindow", "SV tools:")
         elif layer_id == "fake_slider":
@@ -4883,18 +4163,6 @@ class MainWindow(QMainWindow):
             caption = tr("MainWindow", "Note tools:")
         layout.addWidget(QLabel(caption))
 
-        # Nine tools in the fake-slider layer plus Config, and every layer's
-        # row is equalized to one shared set (see the note where
-        # _gimmick_row_buttons is extended below) -- so the window stylesheet's
-        # 8px/16px button padding, applied at full size, made "Multiple Fake
-        # Slider" alone push the assembled row past a monitor's width. Same
-        # fix EditorViewFrame's chrome buttons and the pink +/- spin buttons
-        # already needed: override padding and font-size directly on the
-        # button, which -- like those two -- leaves the inherited pink
-        # background/hover/checked look alone, since a leaf widget's own
-        # QPushButton{} rule only overrides the properties it names.
-        # Widths are no longer equalized across layers (see
-        # equalize_button_widths), which is what actually bought the room.
         gimmick_button_style = GIMMICK_TOOL_BUTTON_STYLE
 
         buttons: dict[str, QPushButton] = {}
@@ -4909,8 +4177,6 @@ class MainWindow(QMainWindow):
             buttons[tool_id] = button
             layout.addWidget(button)
             if tool_id == "finisher":
-                # A toggle, as on the Editor page: Shift held for good, so it
-                # stays out of the exclusive group.
                 button.toggled.connect(
                     lambda checked, lid=layer_id: self._set_gimmick_finisher(lid, checked))
                 continue
@@ -4928,8 +4194,6 @@ class MainWindow(QMainWindow):
         config_button.clicked.connect(lambda _=False, lid=layer_id: self._open_gimmick_config(lid))
         layout.addWidget(config_button)
         if layer_id == "barline":
-            # Experimental Conversion (owner, 2026-10-09): a menu, not a tool,
-            # since what is in it acts on the whole map and needs no drag.
             experimental = QPushButton(tr("MainWindow", "Experimental Conversion"))
             experimental.setFixedHeight(self.TOOL_BUTTON_HEIGHT)
             experimental.setStyleSheet(gimmick_button_style)
@@ -4938,7 +4202,6 @@ class MainWindow(QMainWindow):
             menu.addAction(tr("MainWindow", "Convert Whole Map, Keep SV…")).triggered.connect(
                 lambda _=False: self._gimmick_pairing is not None
                 and self._experimental_conversion(self._gimmick_pairing.target))
-            # A drop-up (owner, 2026-10-10).
             experimental.clicked.connect(lambda _=False, b=experimental, m=menu: m.exec(
                 b.mapToGlobal(QPoint(0, -m.sizeHint().height()))))
             self.gimmick_experimental_button = experimental
@@ -4946,8 +4209,6 @@ class MainWindow(QMainWindow):
 
         layout.addStretch(1)
         self.gimmick_tool_buttons[layer_id] = buttons
-        # Every gimmick row swaps into the same spot, so they are sized as one
-        # set -- Config included, or it alone stays narrower than the tools.
         self._gimmick_row_buttons.extend([*buttons.values(), config_button])
         return row
 
@@ -4971,8 +4232,6 @@ class MainWindow(QMainWindow):
         frames = (*self._editor_views, *self._gimmick_views)
         for frame in frames:
             frame.set_focused(frame.isAncestorOf(view))
-        # The rest fade, on the focused view's own page only -- the other
-        # page's views are not the ones being looked at.
         focused = next((f for f in frames if f.focused), None)
         page = next((column.parentWidget() for column in (self.editor_views_layout, self.gimmick_views_layout)
                      if focused is not None and column.parentWidget().isAncestorOf(focused)), None)
@@ -5021,22 +4280,8 @@ class MainWindow(QMainWindow):
             view = getattr(frame, "chart_view", None) or getattr(frame, "sv_view", None)
             if view is None:
                 continue
-            # Set every time, not only when New Combo is the button pressed:
-            # it shares the row's exclusive button group, so the only signal
-            # that it has been turned *off* is another tool being turned on.
-            # Without this it latched -- pressed once, every note placed in the
-            # layer afterwards carried the flag, with the button no longer even
-            # highlighted.
-            #
-            # Chart views only: an SV view has no combo, and calling it there
-            # raised before `set_tool` was ever reached -- which is why Green
-            # Line and Function in layers 4, 5 and 6 did nothing at all.
             if hasattr(view, "set_new_combo"):
                 view.set_new_combo(tool_id == "new_combo")
-            # The Multiple tool's ghost has to draw the whole run, so the view
-            # needs the run shape as well as the tool. Pushed here rather than
-            # read back through the window, so the ghost is drawn from the same
-            # three numbers `_multi_fake_slider_commands` will place from.
             if hasattr(view, "multi_run"):
                 view.multi_run = (
                     (*self._multi_fake_slider_params,
@@ -5081,18 +4326,12 @@ class MainWindow(QMainWindow):
     def _open_gimmick_config(self, layer_id: str) -> None:
         if layer_id not in self.gimmick_configs:
             layer_id = "barline"
-        # The caution compares the two structure layers' spacing against each
-        # other; an SV layer has no part in it, so it is shown the barline
-        # config and the caution stays silent (its own spacing is the default).
         other = "fake_slider" if layer_id == "barline" else "barline"
         dialog = GimmickConfigDialog(
             self.gimmick_configs[layer_id], layer_id, self.gimmick_configs[other], self
         )
         if dialog.exec() == QDialog.Accepted:
             self.gimmick_configs[layer_id] = dialog.config()
-            # Which lines each layer owns, and which of them are structure
-            # centres, are read out of these configs on every refresh -- so a
-            # changed BPM or offset only reaches the layers when one happens.
             self._refresh_gimmick_views()
 
     def _gimmick_index_path(self) -> Path:
@@ -5117,9 +4356,6 @@ class MainWindow(QMainWindow):
         key = index_key(self.state.source_path)
         pairing = self._gimmick_pairings.get(key)
         if pairing is not None and not pairing.target.is_file():
-            # The remembered file is gone -- deleted by hand, or while testing.
-            # A stale pairing would open a difficulty that no longer exists, so
-            # forget it and ask again rather than failing on the way in.
             QMessageBox.information(
                 self,
                 tr("MainWindow", "Gimmick difficulty is missing"),
@@ -5179,8 +4415,6 @@ class MainWindow(QMainWindow):
         ]
         if pairing.target not in choices:
             choices.append(pairing.target)
-        # File names, not versions: two difficulties can share a version name,
-        # and a list where two rows read the same cannot be chosen between.
         names = [path.name for path in choices]
         current = (pairing.reference or pairing.target).name
         name, accepted = QInputDialog.getItem(
@@ -5218,9 +4452,6 @@ class MainWindow(QMainWindow):
         pairing.base_timing = base_timing
         pairing.reference = chosen
         save_index(self._gimmick_index_path(), self._gimmick_pairings)
-        # Handed to the open layers rather than rebuilding them: the grid is all
-        # that changed, and a rebuild would throw the cursor back to the top of
-        # every band.
         for frame in self._gimmick_views:
             view = getattr(frame, "chart_view", None) or getattr(frame, "sv_view", None)
             if view is not None:
@@ -5241,10 +4472,6 @@ class MainWindow(QMainWindow):
         if action == GimmickEntryDialog.CANCEL:
             return None
 
-        # The base timing is snapshotted once, here, and drives snaps, scroll
-        # and the BPM overlay for the life of the pairing. Taken from the chosen
-        # reference difficulty when there is one, so the grid keeps describing
-        # the *song* however many 60000 BPM lines land in the file being edited.
         base_timing, reference = self._reference_timing(document, reference)
 
         if looks_gimmicked(base_timing):
@@ -5260,11 +4487,6 @@ class MainWindow(QMainWindow):
             )
 
         if action == GimmickEntryDialog.USE_CURRENT:
-            # Editing in place: the difficulty being edited *is* the timing
-            # reference unless another was picked, so the pairing records it
-            # rather than None. `_reference_timing` returns None when it fell
-            # back to the open document, which is the same file -- naming it
-            # is what lets the status line say where the grid comes from.
             return GimmickPairing(source, base_timing, reference or source)
 
         target = gimmick_path_for(source)
@@ -5280,8 +4502,6 @@ class MainWindow(QMainWindow):
         try:
             write_osu(
                 document, target, gimmick_version_for(version),
-                # The source's own values, not the export defaults: this is a
-                # copy of a difficulty, not a new one.
                 force_ar=difficulty_setting(document, "ApproachRate", 5.0),
                 force_cs=difficulty_setting(document, "CircleSize", 5.0),
             )
@@ -5330,21 +4550,8 @@ class MainWindow(QMainWindow):
                 )
         return snapshot_timing(document.timing_points), None
 
-    # Every layer has to share one screen, so each is a band rather than a
-    # full-height view. Tall enough for a note and its snap ticks; anything
-    # less and the SV graph has no room to say anything. This is the *view's*
-    # height -- its frame adds a chrome row on top -- and the views scale their
-    # drawing to it against TimelineGameplay.DESIGN_HEIGHT.
     GIMMICK_LAYER_HEIGHT = 88
 
-    # The layers, top to bottom: the three object layers, an SV layer for each,
-    # and last the one that spans them all. (id, view type, label).
-    #
-    # "kiai_sound" is an SV view with no `point_times` filter, so it draws every
-    # timing point in the map -- red, green, and yellow where both share a
-    # millisecond. That whole-map picture is the point of it: kiai and hitsound
-    # volume are properties of the active timing point, so they are read against
-    # every layer at once rather than against one structure's lines.
     GIMMICK_LAYERS = (
         ("chart", "chart", "Normal chart"),
         ("fake_slider", "chart", "Fake sliders"),
@@ -5355,22 +4562,13 @@ class MainWindow(QMainWindow):
         ("kiai_sound", "sv", "Kiai and Sound Volume"),
     )
 
-    # The predicate itself is module-level (TimelineGameplay is defined long
-    # before this class and needs it to decide whether to cap a roll), and this
-    # is the name the rest of the window and the tests reach it by.
     is_fake_slider = staticmethod(is_fake_slider)
 
-    # AddViewDialog's chart-only types, and the gimmick layer each one is.
-    # Adding "Barlines Only" from the dialog gets the same view the gimmick
-    # page's third layer is, rather than a second implementation of it.
     CHART_ONLY_VIEWS = {
         "chart_regular": "chart",
         "chart_fake_slider": "fake_slider",
         "chart_barline": "barline",
     }
-    # The same three layers as a scrolling gameplay preview. Only the object
-    # filter carries over: the gameplay viewer has no tools, no red lines of its
-    # own and no ghost, so the rest of _apply_chart_layer means nothing here.
     GAMEPLAY_ONLY_VIEWS = {
         "gameplay_regular": "chart",
         "gameplay_fake_slider": "fake_slider",
@@ -5468,10 +4666,6 @@ class MainWindow(QMainWindow):
             heads.add(head)
             all_lines.add(head)
             all_lines.add(at)
-            # ...and the restore a millisecond later, where the layer writes
-            # one. Gated on the dial rather than claimed unconditionally: at
-            # +1ms an unrelated line is entirely possible, and taking it for
-            # this structure would hand another layer's material to this one.
             if config.fake_slider_restore_after:
                 all_lines.add(at + FAKE_SLIDER_RESTORE_OFFSET_MS)
         return heads, all_lines
@@ -5510,7 +4704,6 @@ class MainWindow(QMainWindow):
         if layer_id == "fake_slider":
             return self.is_fake_slider
         if layer_id == "barline":
-            # A barline gimmick is red lines; its notes belong to layer 1.
             return lambda note: False
         return lambda note: not self.is_fake_slider(note)
 
@@ -5535,53 +4728,17 @@ class MainWindow(QMainWindow):
         """
         view.object_filter = self._layer_object_filter(layer_id)
         view.show_timing_lines = True
-        # Which red lines are structure centres, by exact BPM out of the layer
-        # configs -- what a drag lands on the grid and what a right click
-        # resolves to. See TimelineGameplay.gimmick_times.
         view.gimmick_times_for = self._gimmick_line_times
-        # A fake slider's two lines are layer 2's; every other red line in the
-        # map -- the chart's own timing, a barline gimmick's, one placed by
-        # hand -- is the barline layer's to edit. Set on layer 1 as well so the
-        # two draw the same line in the same colour.
         if layer_id in ("chart", "barline"):
             view.foreign_times_for = self._fake_slider_line_times
         if layer_id == "fake_slider":
-            # Only the gimmick line each fake slider is squashed by, which for a
-            # Don or Kat sits on the note rather than on the slider. Every other
-            # red line in the map is another layer's business and just clutters
-            # this one.
             view.timing_line_times_for = lambda document: self._fake_slider_lines(document)[0]
-            # Right click on the line removes that line alone; on the slider
-            # it still removes both.
             view.timing_delete_enabled = True
-            # Dragging one moves the whole structure with it. This was off on
-            # the grounds that a line pulled out from under its slider
-            # dismantles the gimmick -- but a drag goes through `_expand_move`,
-            # which grows whatever was grabbed into the structure around it, so
-            # the slider travels with its line. Off, a red line that landed on
-            # a fake slider was adopted by this layer and then could not be
-            # moved at all, which is the reported dead end.
             view.timing_edit_enabled = True
-            # ...and double-clicking that line opens it, the same dialog and
-            # the same one-step EditTimingPoint the barline layer's lines get.
-            # Its BPM is what squashes the object beside it, so it is as much
-            # this layer's material as the object is -- but only for the
-            # dialog: see TimelineGameplay.timing_dialog_enabled.
             view.timing_dialog_enabled = True
-            # Double-clicking the *object* types its length instead. The
-            # toolbox's Length applies to what it places next; this is how an
-            # already-placed one is changed.
             view.note_length_dialog_enabled = True
             view.ghost_style = "fake_slider"
-            # This layer draws only its own structures' lines, and their BPM is
-            # the thing being tuned -- a shiny's retimed line especially, where
-            # the number *is* the effect. Layer 1 stays unlabelled: it shows
-            # every red line in the map for reference, and a number beside each
-            # of them is noise on top of a chart you are reading for notes.
             view.show_bpm_labels = True
-            # Two rows: fake sliders above, shiny notes below, snap ticks down
-            # the middle. The two structures sit a millisecond apart, which at
-            # any readable zoom is the same pixel column.
             view.split_rows = True
             view.shiny_times_for = self._shiny_times
         elif layer_id == "barline":
@@ -5609,8 +4766,6 @@ class MainWindow(QMainWindow):
         notes = {note.uid: note for note in document.hit_objects if note.uid in note_uids}
         points = {p.uid: p for p in document.timing_points if p.uid in point_uids}
 
-        # Indexed once. A selection of a thousand barlines dragged at once would
-        # otherwise scan the whole document a thousand times over.
         red_at: dict[int, list[TimingPoint]] = {}
         for point in document.timing_points:
             if point.uninherited:
@@ -5621,10 +4776,6 @@ class MainWindow(QMainWindow):
 
         fake_config = self._gimmick_config("fake_slider")
         barline_config = self._gimmick_config("barline")
-        # Every spacing a Don or Kat could actually have written a line at:
-        # Don's own (`spacing_ms`) and Kat's three independent pairs. No
-        # longer a single formula's n/n+2/n+4 -- see `barline_note` -- so the
-        # four values are read straight off the config instead of derived.
         gimmick_spacings = (
             barline_config.spacing_ms,
             barline_config.kat_spacing1_ms,
@@ -5633,9 +4784,6 @@ class MainWindow(QMainWindow):
         )
         gimmick_bpms = self._gimmick_bpms()
 
-        # A fake slider's own line(s) -- see `_shiny_times` and
-        # `_fake_slider_lines` for the same classification, done once for a
-        # whole layer rather than per selected note here.
         shiny_ats = self._shiny_times(document)
         for note in list(notes.values()):
             if not self.is_fake_slider(note):
@@ -5648,32 +4796,16 @@ class MainWindow(QMainWindow):
                 squashed = any(
                     point.bpm == fake_config.gimmick_bpm for point in red_at.get(squash_at, ())
                 )
-                # A Don/Kat also has the squash line hiding its note; a plain
-                # fake slider has only its own line, which is `at_time` itself.
                 head_times = (squash_at, at_time) if squashed else (at_time,)
                 if fake_config.fake_slider_restore_after:
-                    # The restore line is part of the structure, so it travels
-                    # with it -- left behind, it retimes whatever the slider
-                    # moved away from. See `fake_slider_restore_after`.
                     head_times += (at_time + FAKE_SLIDER_RESTORE_OFFSET_MS,)
             for at in head_times:
                 for point in red_at.get(at, ()):
                     points.setdefault(point.uid, point)
-            # Every sibling on the same millisecond, not only the one that was
-            # actually grabbed: a shiny or a stacked fake slider is several
-            # hit objects on one timestamp, and a shiny's own red line is
-            # never a gimmick-BPM line for the loop below to find them through
-            # -- it carries the chart's own BPM (possibly retimed), like every
-            # other fake-slider-layer line now does.
             for sibling in notes_at.get(at_time, ()):
                 if self.is_fake_slider(sibling):
                     notes.setdefault(sibling.uid, sibling)
 
-        # A real note standing on a gimmick line is that structure's note --
-        # both layers write one, and it is what layer 1 shows of them. Without
-        # this, nudging or deleting it there left the bars behind at the old
-        # time: an invisible section of chart with nothing on screen to explain
-        # it. The loop below then grows the rest of the structure from the line.
         for note in list(notes.values()):
             if self.is_fake_slider(note):
                 continue
@@ -5681,11 +4813,6 @@ class MainWindow(QMainWindow):
                 if point.bpm in gimmick_bpms:
                     points.setdefault(point.uid, point)
 
-        # Which milliseconds carry a fake-slider-layer line, whatever BPM they
-        # carry. A plain fake slider's own line is the chart's own BPM, so the
-        # gimmick-BPM test below never recognised it and a drag on it moved the
-        # line alone -- which is why editing was disabled in that layer instead
-        # of fixed. The layer already answers this question for its own drawing.
         fake_slider_line_times = self._fake_slider_lines(document)[1]
 
         for point in list(points.values()):
@@ -5694,30 +4821,16 @@ class MainWindow(QMainWindow):
             at = round(point.time)
             if point.bpm not in gimmick_bpms and at not in fake_slider_line_times:
                 continue
-            # Both shapes at once: Don writes +/-`spacing_ms` and Kat writes
-            # +/- each of its three independent spacings, all tried here
-            # because there is no longer a formula relating one to the
-            # others -- and only the offsets that actually carry a line
-            # match, so trying every spacing for every gimmick line costs
-            # nothing beyond a handful of extra dict misses.
             for value in gimmick_spacings:
                 for offset in (-value, value):
                     for neighbour in red_at.get(at + offset, ()):
                         points.setdefault(neighbour.uid, neighbour)
             for note in notes_at.get(at, ()):
                 notes.setdefault(note.uid, note)
-            # ...and the drawn object one offset later, which is where a fake
-            # slider or a shiny sits when the line was grabbed rather than the
-            # object. Either offset: the two structures use their own, and only
-            # the one that actually has sliders on it matches.
             for offset in (fake_config.fake_slider_offset_ms, fake_config.shiny_offset_ms):
                 for note in notes_at.get(at + offset, ()):
                     if self.is_fake_slider(note):
                         notes.setdefault(note.uid, note)
-            # The restore line and the slider it belongs to, in both
-            # directions: grabbing the slider's line has to bring the restore
-            # after it, and grabbing the restore has to bring the slider one
-            # millisecond before it. See `fake_slider_restore_after`.
             if fake_config.fake_slider_restore_after:
                 for neighbour in red_at.get(at + FAKE_SLIDER_RESTORE_OFFSET_MS, ()):
                     points.setdefault(neighbour.uid, neighbour)
@@ -5729,9 +4842,6 @@ class MainWindow(QMainWindow):
                         if self.is_fake_slider(note):
                             notes.setdefault(note.uid, note)
 
-        # Green lines ride along with the red line they are stacked on, or the
-        # SV layers would be left pointing at a millisecond the structure has
-        # moved off -- which is the same as losing them.
         moved_times = {round(point.time) for point in points.values() if point.uninherited}
         for point in document.timing_points:
             if not point.uninherited and round(point.time) in moved_times:
@@ -5760,10 +4870,6 @@ class MainWindow(QMainWindow):
         ]
         if not commands:
             return
-        # Landing on an occupied millisecond replaces what is there, the same
-        # as placing on one does. Without this a note dragged onto its
-        # neighbour left two hit objects stacked on one timestamp -- one of
-        # them permanently invisible, and both of them in the exported map.
         moving = {note.uid for note in notes}
         destinations = {int(note.time) + delta for note in notes if not self.is_fake_slider(note)}
         displaced = [
@@ -5775,10 +4881,6 @@ class MainWindow(QMainWindow):
         ]
         if displaced:
             commands.insert(0, RemoveHitObjects(displaced))
-        # And the same for lines, per kind: a red and a green legitimately
-        # share a millisecond, two reds or two greens never do (osu! reads
-        # the first red and the last green, and the other is clutter the
-        # layers go on drawing and hit-testing).
         moving_points = {point.uid for point in points}
         landing = {(round(point.time) + delta, point.uninherited) for point in points}
         displaced_points = [
@@ -5920,9 +5022,6 @@ class MainWindow(QMainWindow):
             if restored:
                 commands.append(InsertTimingPoints(restored))
         state.history.push(CompositeCommand(commands, "delete_gimmick"), state)
-        # Note selection only: refresh_notes prunes the red-line selection
-        # against the document by itself, but `selected` is original_index and
-        # survives its notes, so it would keep drawing them as selected.
         gimmick_views = (
             getattr(frame, "chart_view", None) for frame in self._gimmick_views
         )
@@ -5962,17 +5061,10 @@ class MainWindow(QMainWindow):
         state = self._states.get(difficulty_path)
         if state is None or pairing is None:
             return
-        # osu_snap_ms, not the bare fractional snap_time: everything committed
-        # to a beat position goes through it (time_axis.osu_snap_ms), and
-        # leaving this fractional was what let a downstream `round()` -- on
-        # this start, or on a grid line derived from it -- round some but not
-        # all positions up by a millisecond depending on parity.
         start_ms = osu_snap_ms(snap_time(pairing.base_timing, start_ms, self._gimmick_snap_divisor()))
         dialog = BarlineFunctionDialog(
             start_ms, end_ms, self,
             base_timing=pairing.base_timing, snap_divisor=self._gimmick_snap_divisor(),
-            # Fake sliders are excluded: they are drawn objects rather than
-            # notes, and a red line on one is the structure that makes it fake.
             note_times={
                 round(note.time) for note in state.document.hit_objects
                 if not self.is_fake_slider(note)
@@ -5982,43 +5074,25 @@ class MainWindow(QMainWindow):
         )
         accepted = dialog.exec() == QDialog.Accepted
         times = dialog.times() if accepted else []
-        # Read before the dialog goes: the growth curve lives on its widgets.
         bpms = dialog.bpms(times) if accepted else []
         sv = dialog.sv_multiplier() if accepted else None
         meter = dialog.meter_spin.value() if accepted else 4
         dialog.deleteLater()
         if not times:
             return
-        # Never a second uninherited point on a millisecond that already has
-        # one: only the first is meaningful, and the rest are invisible clutter
-        # that the layer would then draw and hit-test forever.
         taken = {round(p.time) for p in state.document.timing_points if p.uninherited}
         ordered = sorted_by_time(state.document.timing_points)
         points = []
         for at, bpm in zip(times, bpms):
             if at in taken:
                 continue
-            # Per point, not once for the range: hitsound volume is carried by
-            # whichever timing point is in force, and a run long enough to be
-            # worth generating routinely crosses a volume change. Taking the
-            # range's opening volume would flatten every later change back to
-            # it -- and taking no template at all would reset the whole run to
-            # 100%, which is what this used to do.
             template = active_point_at(ordered, at)
             points.append(TimingPoint.uninherited_at(at, bpm, meter=meter, template=template))
-            # Straight after its red line, never before: osu! resolves a shared
-            # timestamp by file order, and the red one has just reset SV to
-            # 1.0x, so the other way round the reset would win and the run
-            # would flatten the chart's speed exactly as it did before this
-            # existed. `sv_at` is read against the document as it was, not as
-            # the run leaves it, so "current" means the speed being replaced.
             points.append(TimingPoint.inherited_at(
                 at, sv if sv is not None else sv_at(ordered, at), template=template,
             ))
         if not points:
             return
-        # Same reason as _place_gimmick: a thousand generated lines with kiai
-        # off is a thousand ways to kill the section they were drawn across.
         carry_active_state(points, state.document.timing_points)
         state.history.push(self._insert_points_command(state.document, points), state)
         with self._refresh_cycle():
@@ -6049,11 +5123,6 @@ class MainWindow(QMainWindow):
         if changes:
             commands.append(EditTimingPoint(point.uid, changes))
         if partner_changes:
-            # A retime sorts the list after each edit, stably on time alone.
-            # Moving later, the green has to move first, or the red passes it
-            # and then lands *after* it on the shared millisecond -- which
-            # resets the SV the green was there to set. Moving earlier, the
-            # red first, for the mirror reason.
             edit = EditTimingPoint(partner.uid, partner_changes)
             later = "time" in changes and changes["time"][1] > changes["time"][0]
             if later:
@@ -6062,8 +5131,6 @@ class MainWindow(QMainWindow):
                 commands.append(edit)
         if new_sv is not None:
             time_ms = changes["time"][1] if "time" in changes else point.time
-            # Appended after the red line's edit: InsertTimingPoints sorts
-            # stably, so the new green lands after the red on their millisecond.
             commands.append(InsertTimingPoints([TimingPoint.inherited_at(
                 time_ms, new_sv, kiai=dialog.kiai_check.isChecked(), template=point)]))
         if not commands:
@@ -6088,8 +5155,6 @@ class MainWindow(QMainWindow):
         red = point if point.uninherited else next((p for p in same if p.uninherited), None)
         if red is None:
             return point, None
-        # By identity: TimingPoint compares by value, and two identical lines
-        # on one millisecond are exactly what a gimmick map is full of.
         after = same[next(i for i, p in enumerate(same) if p is red) + 1:]
         partner = next((p for p in reversed(after) if not p.uninherited), None)
         return red, partner
@@ -6116,17 +5181,6 @@ class MainWindow(QMainWindow):
         times = self._sv_layer_owned_times(layer_id, document)
         if times is None or layer_id != "sv_barline":
             return times
-        # ...plus every green line that belongs to nothing at all: no note, no
-        # fake slider, no red line. Owned by no layer, it was drawn in none of
-        # them, while the Kiai and Sound Volume layer -- which owns every
-        # millisecond -- listed it happily, so the map plainly had SV the SV
-        # views denied. Unowned SV is barline SV; this layer already holds the
-        # chart's own timing.
-        #
-        # Here and not in `_sv_layer_object_times`, which is what Generate
-        # sweeps: an orphan is a line, not an object, and a sweep across the
-        # barline layer targets red lines. This is only what the layer shows
-        # and what a paste can land on.
         claimed = set()
         for other in ("sv_chart", "sv_fake_slider", "sv_barline"):
             claimed |= self._sv_layer_owned_times(other, document) or set()
@@ -6183,15 +5237,6 @@ class MainWindow(QMainWindow):
         offset = self._gimmick_config(layer_id).sv_offset_ms
         owned = times | {at + offset for at in times} if offset else times
         if layer_id == "sv_fake_slider":
-            # A shiny's own millisecond, once a green line already sits there --
-            # display-only, added after the offset shift so it stays put rather
-            # than moving with sv_offset_ms. Not part of `_sv_layer_object_times`
-            # itself: that set is what Generate sweeps and what a paste maps its
-            # clipboard onto by index, and this millisecond is not a fake
-            # slider's own -- folding it in there inserted an extra slot between
-            # two real fake sliders, so a Generate run touched it uninvited and a
-            # paste across a shiny shifted every value after it by one. See
-            # `_shiny_green_line_times`.
             owned = owned | self._shiny_green_line_times(document)
         return owned
 
@@ -6309,17 +5354,10 @@ class MainWindow(QMainWindow):
         if pairing is None:
             return
 
-        # Where the user was looking, across the teardown below. Six layers plus
-        # anything added with "+" is taller than the page, so leaving for
-        # another tab and coming back landed you at the top every time -- the
-        # views themselves keep their playhead, but the *page* forgot which of
-        # them you had scrolled down to.
         scrolled_to = self.gimmick_scroll.verticalScrollBar().value()
         self._remember_gimmick_order()
 
         for frame in list(self._gimmick_views):
-            # Unregister before deleting, or the playhead broadcast keeps
-            # calling set_time on a deleted C++ object.
             for attribute, registry in (
                 ("chart_view", self._chart_views), ("sv_view", self._sv_views),
             ):
@@ -6329,11 +5367,6 @@ class MainWindow(QMainWindow):
                         registry.remove(view)
                     if view in self._editor_snap_views:
                         self._editor_snap_views.remove(view)
-                    # ...and drop it as the focused view, the same way
-                    # _close_editor_view does. A rebuild happens on every visit
-                    # to the page, and a stale reference here is not a crash --
-                    # PySide6 keeps the Python object alive -- it is copy and
-                    # paste silently acting on a layer that is no longer there.
                     for focus in ("_active_chart_view", "_active_sv_view",
                                   "_last_focused_editor_view"):
                         if getattr(self, focus, None) is view:
@@ -6357,9 +5390,6 @@ class MainWindow(QMainWindow):
             if view_type == "chart":
                 view = TimelineGameplay()
                 view.set_symmetric(True)
-                # A gimmick object is placed by hand and then nudged; the layers
-                # show one kind of thing each, so a press that lands on
-                # something is unambiguous about what it means to move.
                 view.move_enabled = True
                 self._apply_chart_layer(view, layer_id)
                 view.timing_line_edit_requested.connect(
@@ -6371,23 +5401,11 @@ class MainWindow(QMainWindow):
                 view.point_times_for = (
                     lambda document, lid=layer_id: self._sv_layer_times(lid, document)
                 )
-                # The BPM belongs beside the lines themselves, which is layer 3.
                 view.show_bpm_labels = layer_id != "sv_barline"
-                # Layer 7 graphs note volume on a 0-100% axis, not scroll
-                # speed. Set here as well as in _add_editor_view because the
-                # gimmick page builds its bands itself rather than going
-                # through that path -- and the band *is* where this layer
-                # normally lives, so missing it here left the curve reading
-                # SV in the one place anybody looks at it.
                 view.volume_mode = layer_id == "kiai_sound"
                 view.timing_line_edit_requested.connect(
                     lambda uid, dp=pairing.target: self._edit_timing_line(dp, uid)
                 )
-                # The same editing signals an Editor-page SV view gets. Without
-                # these the SV layers were read-only: green-line placement,
-                # dragging, deletion and Generate all reached nothing.
-                # `lid` routes Generate to the layer's own objects, so a sweep
-                # in layer 5 lands on fake sliders and nothing else.
                 view.function_range_requested.connect(
                     lambda start_ms, end_ms, dp=pairing.target, v=view, lid=layer_id:
                         self._sv_range_action(dp, v.tool, start_ms, end_ms, layer_id=lid, view=v)
@@ -6417,36 +5435,18 @@ class MainWindow(QMainWindow):
                 view.load_document(state.document)
 
             view.set_base_timing(pairing.base_timing)
-            # None of the six layers set their own zoom otherwise, so a chart
-            # band opened at TimelineGameplay's 2000ms default and an SV band
-            # at SVEditorView's 4000ms -- two different scales for views of
-            # the same document that are supposed to line up.
             view.window_ms = self.DEFAULT_EDITOR_WINDOW_MS
-            # Right-click-scrub target (see TimeAxisMixin._press_is_on_timing_bar):
-            # every other view gets this, and the six layers were the one
-            # place left without it.
             view.timing_bar = self.gimmick_timing_bar
             view.set_snap_divisor(divisor)
             view.current_time = state.playhead_ms
             view.seek_requested.connect(self.seek_audio)
-            # Alt+wheel. Without this the view that caught the wheel changed its
-            # own divisor and nothing else -- the combo went stale and the other
-            # five layers kept the old grid, so which snap a placement used
-            # depended on which band the pointer happened to be over.
             view.snap_changed_by_wheel.connect(self._gimmick_snap_changed_by_wheel)
             if view_type == "chart" and layer_id != "chart":
-                # The tool carries the shape, the layer carries the kind.
                 view.note_place_requested.connect(
                     lambda kind, time_ms, _combo, big, lid=layer_id:
                         self._place_gimmick(lid, kind, time_ms, big)
                 )
             elif view_type == "chart":
-                # Layer 1 is an ordinary chart, so its tools are the ordinary
-                # ones -- and they were connected to nothing at all, which left
-                # its whole toolbox (Don, Kat, Slider, Spinner, New Combo)
-                # inert. Routed to the same handlers an Editor-page chart view
-                # uses, so this stays a normal chart rather than being hijacked
-                # into placing gimmick structures.
                 view.note_place_requested.connect(
                     lambda kind, time_ms, combo, big, dp=pairing.target:
                         self._place_note(dp, kind, time_ms, combo, big)
@@ -6463,11 +5463,6 @@ class MainWindow(QMainWindow):
                     lambda uid, dp=pairing.target: self._type_note_length(dp, uid)
                 )
             if view_type == "chart":
-                # Right click and Delete both remove what the layer shows -- a
-                # fake slider in layer 2, a barline note in layer 3, a normal
-                # note in layer 1 -- together with the structure around it. The
-                # view only ever offers objects that passed its own filter, so
-                # this cannot reach past the layer into the rest of the chart.
                 view.note_delete_requested.connect(
                     lambda uid, dp=pairing.target: self._delete_gimmick_objects(dp, [uid])
                 )
@@ -6475,8 +5470,6 @@ class MainWindow(QMainWindow):
                     lambda uids, dp=pairing.target: self._delete_gimmick_objects(dp, uids)
                 )
                 if layer_id == "fake_slider":
-                    # A line removed on its own, without `_expand_move` pulling
-                    # in the slider beside it -- that is the whole request.
                     view.timing_lines_delete_requested.connect(
                         lambda uids, dp=pairing.target: self._delete_timing_lines(dp, uids)
                     )
@@ -6489,36 +5482,16 @@ class MainWindow(QMainWindow):
                     lambda notes, points, delta, dp=pairing.target:
                         self._move_objects(dp, notes, points, delta)
                 )
-                # One range signal, two tools: Function fills the range with
-                # red lines, Convert rebuilds the notes already in it as this
-                # layer's structures. The view says which is active rather than
-                # the signal carrying it -- the gesture is identical.
                 view.timing_function_range_requested.connect(
                     lambda start_ms, end_ms, dp=pairing.target, v=view, lid=layer_id:
                         self._gimmick_range_action(dp, lid, v.tool, start_ms, end_ms)
                 )
-            # Zoom is a property of the page, not of one band: the six layers
-            # describe the same moment, so reading them together only works
-            # while they are all on one scale.
             view.gimmick_layer = layer_id
             view.zoom_changed.connect(self._gimmick_zoom_changed)
-            # Every layer on one screen: each gets a slice of the window rather
-            # than the Editor page's full-height view, so the whole stack is
-            # visible without scrolling between related layers.
-            # The band is set on the *view*, not on the frame: a maximum on the
-            # frame fought the view's own DESIGN_HEIGHT minimum, and the layout
-            # resolved that by clipping -- every layer showed its top half and
-            # nothing else. A fixed height on the view leaves nothing to
-            # resolve, and the frame sizes itself around it and its chrome. It
-            # has to be fixed rather than merely allowed: a bare QWidget has no
-            # height of its own to fall back on, so a minimum of zero is what
-            # the layout gives it.
             view.setFixedHeight(self.gimmick_view_height_spin.value())
             frame.set_content(view)
             setattr(frame, "chart_view" if view_type == "chart" else "sv_view", view)
 
-            # Registered for the playhead broadcast, which is what makes the
-            # layers scroll with the song during playback.
             if view_type == "chart":
                 self._register_chart_view(view)
             else:
@@ -6529,12 +5502,6 @@ class MainWindow(QMainWindow):
             frame.closed.connect(self._close_gimmick_view)
             frame.move_requested.connect(self._move_view)
             frame.drag_started.connect(self._begin_view_drag)
-            # Above anything added with "+", not merely above the trailing
-            # stretch: a band added to this page outlives the rebuild that
-            # happens on every visit, so appending put the six layers *under*
-            # it and a gameplay preview crept to the top of the page each time
-            # you left the tab and came back. `_gimmick_views` was cleared
-            # above, so its length is how many layers are already placed.
             self.gimmick_views_layout.insertWidget(len(self._gimmick_views), frame)
             self._gimmick_views.append(frame)
 
@@ -6542,16 +5509,10 @@ class MainWindow(QMainWindow):
         self._restore_gimmick_order(
             pairing.target, {frame.gimmick_layer: frame for frame in self._gimmick_views})
 
-        # Something has to be showing before the first click lands -- and be
-        # what copy, paste and the tool digits act on, or they would all be
-        # aimed at nothing until a layer was clicked.
         first = self._gimmick_views[0]
         self._active_chart_view = first.chart_view
         self._show_gimmick_row_for(first.chart_view)
 
-        # Deferred: the scrollbar's range is only recomputed once the rebuilt
-        # layout has been laid out, and setting a value against a stale range
-        # is silently clamped to whatever it was before.
         QTimer.singleShot(
             0, lambda: self.gimmick_scroll.verticalScrollBar().setValue(scrolled_to)
         )
@@ -6570,16 +5531,11 @@ class MainWindow(QMainWindow):
             self._gimmick_views.remove(frame)
         self.gimmick_views_layout.removeWidget(frame)
         self._close_editor_view(frame)
-        # The toolbox belongs to a layer; with that layer gone there is nothing
-        # for it to act on, so it goes with it.
         if getattr(frame, "gimmick_layer", None) == getattr(self, "_active_gimmick_layer", None):
             for row in self.gimmick_tool_rows.values():
                 row.setVisible(False)
             self._active_gimmick_layer = None
             self._tool_state.refresh_tool_shortcut_scope()
-        # ...and something has to be the focused layer afterwards, or the tool
-        # digits, copy and paste are all aimed at nothing -- the same reason
-        # _open_gimmick_layers picks one on the way in.
         for remaining in self._gimmick_views:
             view = getattr(remaining, "chart_view", None) or getattr(remaining, "sv_view", None)
             if view is None:
@@ -6606,10 +5562,6 @@ class MainWindow(QMainWindow):
         state = self._states.get(pairing.target)
         if state is None:
             return
-        # osu_snap_ms, not round: a snapped position goes *down* (see
-        # time_axis.osu_snap_ms), so rounding put a structure one millisecond
-        # above the chart's own notes on the same snap, on every beat whose
-        # fractional part happened to be at least .5.
         time_ms = osu_snap_ms(snap_time(pairing.base_timing, time_ms, self._gimmick_snap_divisor()))
         if kind == "multi":
             commands = self._multi_fake_slider_commands(state, pairing, time_ms, big)
@@ -6622,8 +5574,6 @@ class MainWindow(QMainWindow):
             return
         state.history.push(CompositeCommand(commands, "place_gimmick"), state)
 
-        # Both refreshes reach the layers themselves now, so a placement needs
-        # no third call of its own.
         with self._refresh_cycle():
             self._refresh_difficulty_views(pairing.target)
             self._refresh_difficulty_sv_views(pairing.target)
@@ -6694,25 +5644,10 @@ class MainWindow(QMainWindow):
             time_ms = self._note_centre_near(state.document, time_ms)
         if config is None:
             config = self._gimmick_config(layer_id)
-        # Shiny is a fake slider with its own offset and several sliders on it,
-        # so the builder is the same one with a flag -- see gimmick_session.
         shiny = kind == "shiny"
         if shiny:
             kind = "regular"
 
-        # One gimmick structure per millisecond, in every layer. osu! honours
-        # only the first uninherited point on a timestamp, so a second structure
-        # on one costs a pile of dead lines -- and a duplicated hit object,
-        # which is invisible in the editor and a double note in game -- while
-        # changing nothing on screen. One accidental double click away, since
-        # the time is snapped before it gets here.
-        #
-        # The fake slider layer is the exception, and deliberately: its two
-        # structures are told apart by *where* their object sits, so a fake
-        # slider and a shiny on the same snap are two readable objects a
-        # millisecond apart sharing one gimmick line -- which is what the
-        # layer's two rows exist to show. There, the thing that must not be
-        # duplicated is the object's own millisecond, not the line's.
         if layer_id == "fake_slider":
             at = time_ms + (config.shiny_offset_ms if shiny else config.fake_slider_offset_ms)
             if any(
@@ -6727,13 +5662,6 @@ class MainWindow(QMainWindow):
                 point for point in state.document.timing_points
                 if point.uninherited and round(point.time) == line_at
             ]
-            # A plain red line duplicating *any* line there is equally
-            # meaningless; a structure is refused only by another structure, so
-            # one can still be drawn on top of the chart's own timing.
-            #
-            # The Red Line tool is refused by *any* red line, a fake slider's
-            # or shiny's own included, and says so by name: two uninherited
-            # points on one millisecond are never placed.
             if kind == "red_line" and occupied:
                 self.show_toast(tr("MainWindow", "There is already a red line here."))
                 return []
@@ -6757,35 +5685,6 @@ class MainWindow(QMainWindow):
 
         notes = self._without_redundant_note(state.document, notes, kind, time_ms)
 
-        # The gimmick's own lines reset SV to 1.0x. Hand the chart's SV back at
-        # the end of the cluster -- and for a structure, write that line even
-        # when there was nothing to hand back. An SV layer matches its green
-        # lines by exact millisecond, so with none there layers 5 and 6 had
-        # nothing to show, drag or generate a sweep from: a 1.0x line agrees
-        # with the timing either way and is the handle the layer is made of.
-        #
-        # The plain red-line tool is one line rather than a structure, and layer
-        # 6 already owns its millisecond, so it keeps the old rule -- otherwise
-        # every hand-placed line would come with a green one stacked on it.
-        #
-        # Appended last so it sorts *after* the red line sharing its
-        # millisecond: osu! resolves a tie by file order, and the green one has
-        # to win. InsertTimingPoints sorts stably on time alone.
-        #
-        # A shiny's own points are [red@T, green@T], so this handle's
-        # millisecond -- the latest point's -- is T, and the builder has
-        # already written the green line there. Appending a second one would
-        # stack two inherited points on the same millisecond; skipped
-        # whenever the cluster already carries an inherited point at the
-        # handle's time, which is only ever the shiny case, since every other
-        # structure's last point is the uninherited restore line.
-        # ...except in the fake slider layer, which now takes no SV from the
-        # chart at all -- not the builder's own green lines and not this
-        # handle. A fake slider is decoration, and handing it back the speed of
-        # whatever section it was dropped in made identical structures scroll
-        # differently. The cost is accepted and real: layer 5 matches its green
-        # lines by exact millisecond, so these structures no longer arrive with
-        # a line for it to show, drag or sweep from.
         if sv_model is not None and points:
             points = gimmick_keep_sv(points, sv_model, at_note=time_ms)
         elif layer_id != "fake_slider" and points:
@@ -6799,23 +5698,10 @@ class MainWindow(QMainWindow):
                 if kind != "red_line" or restore.sv_multiplier != 1.0:
                     points = [*points, restore]
 
-        # Kiai is a property of the active timing point, so a gimmick line
-        # written without it ends the section it lands in for everything after
-        # it -- a chorus that stops being a chorus the moment a fake slider is
-        # placed in it. Applied to the whole cluster, red and green alike.
         carry_active_state(points, state.document.timing_points)
 
-        # A fake slider and a shiny on one snap share a gimmick line, so the
-        # second of them must not write a duplicate: osu! honours only the first
-        # uninherited point on a timestamp, and a second identical one is dead
-        # weight the structure walk would then have to reason about. A
-        # *different* red line there -- the chart's own BPM switch on the note
-        # -- is replaced instead; see `_supersede_chart_reds`.
         points, replaced = self._supersede_chart_reds(state.document, points)
         if replaced:
-            # The structure's last red line is what is in force for the rest of
-            # the section, so it takes over the replaced line's meter: a 3/4
-            # switch converted must not count the bars after it in 4.
             last = max((point for point in points if point.uninherited), key=lambda p: p.time, default=None)
             if last is not None:
                 last.meter = replaced[-1].meter
@@ -6831,16 +5717,6 @@ class MainWindow(QMainWindow):
         if replaced:
             commands.insert(0, RemoveTimingPoints(replaced))
         if notes:
-            # Same "one object per millisecond" rule every other placement path
-            # follows (_insert_notes). This path used to skip it, so a Kat
-            # placed over an existing Don stacked two hit objects on the same
-            # millisecond instead of replacing one -- invisible in the editor,
-            # and a double note in game.
-            #
-            # Fake sliders are outside the rule in both directions: one is
-            # decoration drawn beside a note rather than a note competing for
-            # its millisecond, so placing one must not delete the chart's note
-            # and placing a note must not delete one.
             displaced = [
                 victim
                 for note in notes
@@ -6886,16 +5762,10 @@ class MainWindow(QMainWindow):
         of the view rather than of the drag -- see _gimmick_range_action.
         """
         if tool == "scale":
-            # The view's own selection, not the document's greens in the
-            # range: a gimmick layer selects only the lines it draws.
             if view is not None:
                 self.scale_sv_points(difficulty_path, [p for p in view.selected_points() if not p.uninherited])
             return
         if tool == "kiai":
-            # The Kiai and Sound Volume layer's Kiai tool never creates a
-            # green line (task: "you shouldn't be able to drag them at all"
-            # where there is no timing point) -- so a range with nothing in
-            # it is refused outright rather than silently inserting edges.
             state = self._states.get(difficulty_path)
             if state is not None and not any(
                 round(start_ms) <= round(point.time) <= round(end_ms)
@@ -6948,8 +5818,6 @@ class MainWindow(QMainWindow):
             if start <= at < end:
                 wanted = point.effects | EFFECT_KIAI
             elif at == end:
-                # The first point of what comes after: it is what ends the
-                # section, so it has to say so.
                 wanted = point.effects & ~EFFECT_KIAI
             else:
                 continue
@@ -6979,7 +5847,6 @@ class MainWindow(QMainWindow):
         if state is None or pairing is None:
             return
         config = self._gimmick_config("fake_slider")
-        # See the identical comment in _generate_barlines.
         start_ms = osu_snap_ms(snap_time(pairing.base_timing, start_ms, self._gimmick_snap_divisor()))
         dialog = FakeSliderFunctionDialog(
             start_ms, end_ms, self,
@@ -6987,8 +5854,6 @@ class MainWindow(QMainWindow):
             shiny_count=config.shiny_count,
             shiny_bpm_multiplier=config.shiny_bpm_multiplier,
             fake_slider_bpm_multiplier=config.fake_slider_bpm_multiplier,
-            # "At each note" turns a run of the chart's own notes into shiny
-            # ones, which is what the fake slider layer's structures decorate.
             note_times={
                 round(note.time) for note in state.document.hit_objects
                 if note.is_circle
@@ -7004,12 +5869,6 @@ class MainWindow(QMainWindow):
         dialog.deleteLater()
         if not times:
             return
-        # Written back before generating: the builder reads the multiplier off
-        # the config, and the Shiny/Fake Slider tools and the detector have to
-        # agree with what this run wrote. Same reason the SV dialog writes its
-        # offset back. Which field depends on which object this run built --
-        # a fake slider has no compensating green line, so its multiplier is
-        # its own setting, never the shiny's.
         if kind == "shiny":
             config.shiny_count = count
             config.shiny_bpm_multiplier = multiplier
@@ -7072,27 +5931,13 @@ class MainWindow(QMainWindow):
             self.show_toast(tr("MainWindow", "No notes in the selected range to convert."))
             return
         replaced = self._greens_under_wall(state.document, points, sv_model) if sv_model is not None else []
-        # Only the red lines are checked against what is already there. The
-        # green line beside each one is this layer's handle on it and has to
-        # survive even where the map's own timing supplied the red line, or
-        # the wall would have gaps in the SV layer exactly where the chart has
-        # timing of its own. A chart red line identical to ours does the job
-        # already; a different one -- a BPM switch on a note -- would win the
-        # millisecond and leave the note visible, so it goes.
         points, superseded = self._supersede_chart_reds(state.document, points)
         if superseded:
             replaced = [RemoveTimingPoints(superseded), *replaced]
         if not any(point.uninherited for point in points):
             self.show_toast(tr("MainWindow", "There is already a gimmick here."))
             return
-        # Same reason as every other generator: a thousand lines with kiai off
-        # is a thousand ways to kill the section they were drawn across. Read
-        # before the chart's own green lines go (Keep SV), from the chart as
-        # it was.
         carry_active_state(points, state.document.timing_points)
-        # Displacement is worked out on the timeline as it will be, without
-        # the lines already being removed: removed twice, an undo would put
-        # each of them back twice.
         gone = {point.uid for command in replaced if isinstance(command, RemoveTimingPoints)
                 for point in command.points}
         remaining = SimpleNamespace(
@@ -7287,10 +6132,6 @@ class MainWindow(QMainWindow):
     ) -> None:
         pairing = self._gimmick_pairing
         state = self._states.get(difficulty_path)
-        # The chart's own SV, read from this difficulty (owner: the gimmick
-        # difficulty is still the original chart wherever it has not been
-        # converted). A snapshot, so the window's reading does not move under
-        # it; the barline layer only.
         sv_inputs = (
             (list(state.document.timing_points), list(state.document.hit_objects), start_ms, end_ms)
             if layer_id == "barline" else None
@@ -7320,10 +6161,6 @@ class MainWindow(QMainWindow):
         if not commands:
             self.show_toast(tr("MainWindow", "No notes in the selected range to convert."))
             return
-        # One insert for the whole batch, where the first one was: each sorts
-        # the whole timing list as it applies, and a whole map was 5,310
-        # sorts (measured, Darling Game Over Love). A stable sort of the
-        # concatenation leaves every tie in the order the separate ones did.
         inserts = [command for command in commands if isinstance(command, InsertTimingPoints)]
         if len(inserts) > 1:
             merged = InsertTimingPoints([point for command in inserts for point in command.points])
@@ -7335,10 +6172,6 @@ class MainWindow(QMainWindow):
             self._refresh_difficulty_views(pairing.target)
             self._refresh_difficulty_sv_views(pairing.target)
 
-    # How far off its own snap a chart's note is allowed to be and still count
-    # as the note this structure is being drawn around. A snap is rarely a whole
-    # millisecond, and the millisecond the map itself wrote for it need not be
-    # the one round() picks -- osu! rounds a .5 up, Python rounds it to even.
     NOTE_CENTRE_TOLERANCE_MS = 2
 
     def _note_centre_near(self, document, time_ms: int) -> int:
@@ -7391,11 +6224,6 @@ class MainWindow(QMainWindow):
         )
         if existing is None:
             return notes
-        # osu!'s own rule, whistle *or* clap: on the clap bit alone every
-        # whistle kat read as a don, so converting a map replaced each one with
-        # a fresh clap kat at the playfield centre -- its hitsound and its
-        # Fancy Arranger position gone (owner, 2026-10-09: 713 notes of
-        # Darling Game Over Love's Ura Oni).
         if existing.is_kat != (kind == "kat"):
             return notes
         return [note for note in notes if self.is_fake_slider(note) or round(note.time) != time_ms]
@@ -7553,8 +6381,6 @@ class MainWindow(QMainWindow):
             state = self._states.get(self._gimmick_pairing.target)
         if state is None:
             return
-        # refresh_*, not load_document, for the same reason every other refresh
-        # path uses them: this must not throw the view back to the first object.
         for attribute, method in (
             ("chart_view", "refresh_notes"),
             ("gameplay_view", "refresh_notes"),
@@ -7565,10 +6391,6 @@ class MainWindow(QMainWindow):
                 getattr(view, method)(state.document)
 
     def _refresh_gimmick_views(self) -> None:
-        # Once per refresh cycle, not once per caller. An edit runs both
-        # `_refresh_difficulty_views` and `_refresh_difficulty_sv_views` and
-        # both end up here, so every placement rebuilt all six layers twice
-        # over -- the same document, to the same result.
         if self._doc_cache is not None:
             if self._doc_cache.get("gimmick_refreshed"):
                 return
@@ -7579,12 +6401,6 @@ class MainWindow(QMainWindow):
             if state is None:
                 return
             for frame in self._gimmick_views:
-                # refresh_*, not load_document: a placement must not throw the
-                # cursor back to the first object in all six layers.
-                # Every view the frame holds, not the first one found: a
-                # `continue` after the chart meant a frame carrying a second
-                # view was refreshed for one of them and left stale for the
-                # other.
                 self._refresh_view_frame(frame)
 
     def _editor_snap_changed(self) -> None:
@@ -7615,7 +6431,6 @@ class MainWindow(QMainWindow):
         for view in self._editor_snap_views:
             view.set_snap_divisor(new_divisor)
 
-    # -- per-difficulty zoom ---------------------------------------------------
 
     DEFAULT_EDITOR_WINDOW_MS = 2000.0
 
@@ -7632,8 +6447,6 @@ class MainWindow(QMainWindow):
         """Resize every gimmick band (the six layers and any "+" view), and
         remember the size."""
         self.settings.set_value("gimmick/view_height", int(height))
-        # The layers live in _gimmick_views; a "+" band in _editor_views,
-        # told apart from the Editor's own views by its compact chrome.
         for frame in [*self._gimmick_views, *self._editor_views]:
             if not getattr(frame, "compact", False):
                 continue
@@ -7713,22 +6526,13 @@ class MainWindow(QMainWindow):
         if existing is not None:
             return existing
 
-        # No group header label: the difficulty name is shown once per view, at
-        # the right of each EditorViewFrame's chrome row. A header here as well
-        # is what made the name appear on both the left and the right of every
-        # difficulty's views. `label` is still taken so callers keep one
-        # signature whether or not the group already exists.
         del label
         group = QWidget()
-        # Chrome, not a view: without this the window's QWidget rule painted
-        # every difficulty's group navy, so View opacity uncovered the group
-        # instead of the map behind it (owner, 2026-10-08).
         see_through(group)
         group_layout = QVBoxLayout(group)
         group_layout.setContentsMargins(0, 0, 0, 0)
         group_layout.setSpacing(0)
 
-        # Insert before the trailing stretch that keeps groups pinned to the top.
         self.editor_views_layout.insertWidget(self.editor_views_layout.count() - 1, group)
         self._editor_view_groups[source_path] = group_layout
         return group_layout
@@ -7770,9 +6574,6 @@ class MainWindow(QMainWindow):
             return
         view_type = dialog.selected_view_type()
         for difficulty_path in dialog.selected_difficulty_paths():
-            # Idempotent: ticking every difficulty a second time must not stack
-            # a second chart on each of them. A view type is asked for once per
-            # difficulty; a second one is what the type combo is for.
             if any(
                 getattr(frame, "difficulty_path", None) == difficulty_path
                 and frame.view_type == view_type
@@ -7803,18 +6604,12 @@ class MainWindow(QMainWindow):
         frame.band = band
         frame.closed.connect(self._close_editor_view)
 
-        # The layer-restricted types are ordinary chart/gameplay views with one
-        # layer's filter on them, so they fall through to everything the plain
-        # type already sets up rather than growing a branch each.
         chart_layer = self.CHART_ONLY_VIEWS.get(view_type)
         gameplay_layer = self.GAMEPLAY_ONLY_VIEWS.get(view_type)
         if chart_layer is not None:
             view_type = "chart"
         elif gameplay_layer is not None:
             view_type = "gameplay"
-        # ...and so is the Kiai and Sound Volume layer: an unfiltered SV view,
-        # differing only in which range tools its drag can be holding, which
-        # every SV view now routes through _sv_range_action anyway.
         kiai_sound = view_type == "kiai_sound"
         if kiai_sound:
             view_type = "sv"
@@ -7822,47 +6617,25 @@ class MainWindow(QMainWindow):
         if view_type == "chart":
             view = TimelineGameplay()
             view.set_symmetric(True)
-            # A note is placed by hand and then nudged, same as a gimmick
-            # object (see the direct TimelineGameplay() construction below
-            # for the gimmick page's own layers) -- without this, a select
-            # drag could box notes but a press on one just started a new
-            # rubber-band instead of moving them.
             view.move_enabled = True
-            # A layer-restricted band (chart_layer) or a gimmick-page band
-            # (band) behaves like the gimmick page's own fixed layers --
-            # grab and nudge without selecting first. A plain Editor-page
-            # chart view is the "select first, then drag it" one.
             view.move_requires_selection = chart_layer is None and not band
-            # Right-click-scrub target for a live drag-selection (see
-            # TimeAxisMixin._press_is_on_timing_bar): the gimmick page's own
-            # bar for a band added there, the Editor page's otherwise.
             view.timing_bar = self.gimmick_timing_bar if band else self.timing_bar
             if chart_layer is not None:
                 self._apply_chart_layer(view, chart_layer)
                 view.timing_line_edit_requested.connect(
                     lambda uid, dp=difficulty_path: self._edit_timing_line(dp, uid)
                 )
-                # _apply_chart_layer hands the barline layer its red lines to
-                # edit, so this band offers right click and Delete on them the
-                # same way the page's own layer does. Connected only here: a
-                # plain chart view shows no red lines to act on.
                 view.timing_lines_delete_requested.connect(
                     lambda uids, dp=difficulty_path:
                         self._delete_gimmick_objects(dp, (), uids)
                 )
             view.load_document(state.document)
             view.set_snap_divisor(int(self.editor_snap_combo.currentData()))
-            # The shared playhead, not this difficulty's stored one: every
-            # open view rides one clock, so a new view starting at its own
-            # difficulty's first note opened misaligned with all of them.
             view.current_time = self.timeline.current_time
             view.window_ms = self._editor_window_ms()
             view.zoom_changed.connect(
                 lambda window_ms, dp=difficulty_path, v=view: self._zoom_changed(dp, window_ms, v)
             )
-            # Scrubbing any chart view moves the one shared playhead, so every
-            # open view -- this one, the player deck, and any others -- stays
-            # in sync, matching "chart viewing" rather than independent tabs.
             view.seek_requested.connect(self.seek_audio)
             view.note_place_requested.connect(
                 lambda note_kind, time_ms, new_combo, big, dp=difficulty_path: self._place_note(dp, note_kind, time_ms, new_combo, big)
@@ -7877,19 +6650,9 @@ class MainWindow(QMainWindow):
             view.note_length_edit_requested.connect(
                 lambda uid, dp=difficulty_path: self._type_note_length(dp, uid)
             )
-            # Same handler the gimmick page's own layers use: _move_objects'
-            # _expand_move only grows a drag into the structure around it when
-            # there actually is one (a fake slider's squash line, a barline
-            # note's restores), so a plain don/kat here just retimes itself.
             view.objects_move_requested.connect(
                 lambda notes, points, delta, dp=difficulty_path: self._move_objects(dp, notes, points, delta)
             )
-            # A layer band deletes the whole structure, the same as the gimmick
-            # page's own layers -- right-clicking a fake slider in one and
-            # leaving its 60000 BPM line behind is the wreckage
-            # _delete_gimmick_objects exists to prevent. It also clears the
-            # red-line selection, which _delete_notes does not: without that,
-            # one Delete keypress produced two undo steps here.
             if chart_layer is not None:
                 view.note_delete_requested.connect(
                     lambda uid, dp=difficulty_path: self._delete_gimmick_objects(dp, [uid])
@@ -7911,19 +6674,9 @@ class MainWindow(QMainWindow):
             self._register_chart_view(view)
             self._share_kiai_bands(view, sv=False)
             self._editor_snap_views.append(view)
-            # Locking/unlocking the currently-active view must re-enable or
-            # disable the global tool row, since it can't watch every
-            # frame's lock state itself.
             frame.lock_button.toggled.connect(
                 lambda _checked, v=view: self._tool_state.sync_global_tool_row() if v is self._active_chart_view else None
             )
-            # Newly-added view becomes the global tool row's target. Set
-            # directly rather than relying solely on setFocus() -> Qt's
-            # focusChanged: that requires a truly active top-level window,
-            # which doesn't hold under every platform plugin (offscreen
-            # tests included), so this guarantees the invariant either way.
-            # focusChanged still applies when a user later clicks into a
-            # different already-open view.
             view.setFocus(Qt.FocusReason.OtherFocusReason)
             self._active_chart_view = view
             self._last_focused_editor_view = view
@@ -7932,19 +6685,11 @@ class MainWindow(QMainWindow):
             self.global_sv_tool_row.setVisible(False)
         elif view_type == "sv":
             view = SVEditorView()
-            # Marks the Kiai and Sound Volume view for the global SV tool row,
-            # which is the one place an unfiltered SV view still has to be told
-            # apart from an ordinary one (see _sv_tools_for).
             view.kiai_sound = kiai_sound
-            # The Kiai and Sound Volume layer has nothing to do with SV: its
-            # axis, curve and drags all read/write note volume instead.
             view.volume_mode = kiai_sound
             view.timing_bar = self.gimmick_timing_bar if band else self.timing_bar
             view.load_document(state.document)
             view.set_snap_divisor(int(self.editor_snap_combo.currentData()))
-            # The shared playhead, not this difficulty's stored one: every
-            # open view rides one clock, so a new view starting at its own
-            # difficulty's first note opened misaligned with all of them.
             view.current_time = self.timeline.current_time
             view.window_ms = self._editor_window_ms()
             view.zoom_changed.connect(
@@ -8006,8 +6751,6 @@ class MainWindow(QMainWindow):
             view.current_time = state.playhead_ms
             view.seek_requested.connect(self.seek_audio)
             if not band and gameplay_layer is None:
-                # The Editor page only: a gimmick layer's preview shows one
-                # layer's objects, and song select's is a stage, not a chart.
                 view.click_selects = True
                 view.note_clicked.connect(
                     lambda index, path=difficulty_path: self._select_note_from_preview(path, index))
@@ -8036,13 +6779,9 @@ class MainWindow(QMainWindow):
             content = frame.content
             if isinstance(content, (TimelineGameplay, SVEditorView)):
                 content.setFixedHeight(self.gimmick_view_height_spin.value())
-                # Same base snapshot and snap the six layers use: a view added
-                # here that snapped against the live document would collapse its
-                # grid onto the gimmick's 60000 BPM lines.
                 if self._gimmick_pairing is not None:
                     content.set_base_timing(self._gimmick_pairing.base_timing)
                 content.set_snap_divisor(self._gimmick_snap_divisor())
-            # Above the trailing stretch, so added bands land under the layers.
             container.insertWidget(container.count() - 1, frame)
             return
         group_layout = self._difficulty_group_layout(difficulty_path, label)
@@ -8102,17 +6841,11 @@ class MainWindow(QMainWindow):
                 break
             target += delta
         else:
-            # Nothing further this way inside the group. On the Editor page
-            # that is the difficulty group's edge, and the move goes to the
-            # group as a whole -- see `_move_difficulty_group`.
             self._move_difficulty_group(layout, delta)
             return
         if not 0 <= target < layout.count():
             return
         layout.removeWidget(frame)
-        # Removing shifts everything after `index` down one, so `target` is
-        # already the slot on the far side of the neighbour when moving down,
-        # and is untouched when moving up.
         layout.insertWidget(target, frame)
         self._sync_view_lists(layout, frame)
 
@@ -8128,11 +6861,6 @@ class MainWindow(QMainWindow):
         for views in (self._editor_views, self._gimmick_views):
             if frame not in views:
                 continue
-            # Only this list's own frames: the gimmick page's stack holds the
-            # six layers (`_gimmick_views`) *and* bands added with "+"
-            # (`_editor_views`), and taking every frame wrote a layer into the
-            # band's slot -- the band then dropped out of the list, and closing
-            # the Editor's views closed the layer instead of it.
             ordered = [
                 layout.itemAt(i).widget() for i in range(layout.count())
                 if isinstance(layout.itemAt(i).widget(), EditorViewFrame)
@@ -8176,14 +6904,12 @@ class MainWindow(QMainWindow):
         if found is None:
             return
         layout, items, moving = found
-        # The page's own column, even for a difficulty group's views: the
-        # overlay is drawn there so it is not clipped to the group.
         page = self.gimmick_views_layout if layout is self.gimmick_views_layout else self.editor_views_layout
         container = page.parentWidget()
 
         def drop(new_index: int) -> None:
             if new_index == items.index(moving):
-                return  # put back where it was
+                return
             others = [item for item in items if item is not moving]
             layout.removeWidget(moving)
             if new_index < len(others):
@@ -8215,8 +6941,6 @@ class MainWindow(QMainWindow):
             return
         index = page.indexOf(group)
         target = index + delta
-        # Skip anything that is not a group -- the trailing stretch that pins
-        # the column to the top is a layout item with no widget.
         while 0 <= target < page.count() and page.itemAt(target).widget() is None:
             target += delta
         if not 0 <= target < page.count():
@@ -8241,32 +6965,16 @@ class MainWindow(QMainWindow):
                 break
         group_layout.insertWidget(insert_index, frame)
 
-    # Floor for every tool button in the program: the Editor page's two rows and
-    # the gimmick page's six all sit in the same spot below the views, so a
-    # shorter button there reads as a different, smaller control. showEvent
-    # raises them all to the tallest polished hint, which is what stops a
-    # descender being clipped once the window stylesheet's padding lands.
-    # What TOOL_BUTTON_STYLE's labels actually measure once polished. Note
-    # that `equalize_button_widths(heights=True)` in showEvent *replaces* this
-    # with the measured hint rather than treating it as a floor, so a value
-    # above the hint is silently dropped -- it is a build-time size, not a
-    # minimum, whatever the call site's comment says.
     TOOL_BUTTON_HEIGHT = 24
 
     def _editor_view_focus_changed(self, _old, new) -> None:
         self._tool_state.editor_view_focus_changed(_old, new)
-        # Re-sent only when the heard difficulty actually changes: focus moves
-        # on every click into a spin box, and a gimmick map's schedule is a
-        # sort of thousands of objects.
         if (
             getattr(self, "state", None) is not None
             and self._hitsound_state() is not getattr(self, "_sounded_state", None)
         ):
             self._apply_hitsound_source()
 
-    # Read/write pass-throughs: clipboard, editor-view management and
-    # playback code elsewhere in MainWindow still read and write these
-    # directly, and the test suite reaches for several of them too.
     @property
     def _active_chart_view(self): return self._tool_state.active_chart_view
     @_active_chart_view.setter
@@ -8317,7 +7025,6 @@ class MainWindow(QMainWindow):
                 return getattr(frame, "difficulty_path", None)
         return None
 
-    # -- clipboard -------------------------------------------------------------
 
     def _build_clipboard_shortcuts(self) -> None:
         """Ctrl+C / Ctrl+V, routed the same way the tool digits are: to
@@ -8336,10 +7043,6 @@ class MainWindow(QMainWindow):
         Sequences come from the registry (defaulting to the platform's own
         Ctrl+C / Ctrl+V) so Settings lists them with everything else.
         """
-        # One pair per page that edits. WidgetWithChildrenShortcut only fires
-        # for descendants of the widget it is installed on, and the gimmick page
-        # is a sibling of the Editor page rather than a child -- so its six
-        # layers never saw the copy/paste keys at all.
         self.copy_shortcut = QShortcut(QKeySequence(self.shortcuts.sequence("copy")), self.editor_page)
         self.copy_shortcut.setContext(Qt.WidgetWithChildrenShortcut)
         self.copy_shortcut.activated.connect(self.copy_selection)
@@ -8403,10 +7106,6 @@ class MainWindow(QMainWindow):
         view = self._active_chart_view
         if view is None:
             return
-        # Every gimmick layer of this difficulty, not only the focused one
-        # (owner, 2026-10-23): notes picked in layer 1 and a barline structure
-        # in the barline layer are one clipboard and one paste. Each layer
-        # keeps its own selection already, so this is a union, not a new mode.
         sources = [view]
         if getattr(view, "gimmick_layer", None) is not None:
             difficulty = self._difficulty_for_view(view)
@@ -8424,37 +7123,14 @@ class MainWindow(QMainWindow):
         }.values())
         if not notes and not lines:
             return
-        # Outside the app, Ctrl+V gives osu!'s timestamp for the modding thread
-        # (owner, 2026-10-27). What was picked, not what the expansion below
-        # grows it into: a mod names the note, not its gimmick's fake sliders.
         self._copy_timestamp(notes, lines)
-        # Grown into the whole structure first, the same way a drag and a delete
-        # are. The fake slider layer never selects red lines -- it does not own
-        # them -- so without this its Ctrl+C copied the slider and left the
-        # 60000 BPM line that makes it fake behind.
         state = self._states.get(self._difficulty_for_view(view))
         if state is not None and getattr(view, "gimmick_layer", None) is not None:
             notes, lines = self._expand_move(
                 state, {note.uid for note in notes}, {point.uid for point in lines},
             )
-        # Green lines are copied too, and sorted behind the red line sharing
-        # their millisecond. A gimmick's SV is part of the structure, not a
-        # description of it: a Don/Kat fake slider's `fake_slider_sv` is what
-        # takes the squashed note off screen, and a barline structure's handle
-        # line is written by the same generator as its bars -- copied without
-        # them, a pasted structure was a different object from the one copied.
-        # The order matters because osu! resolves a shared timestamp by file
-        # order and an uninherited point resets SV to 1.0x, so a green line
-        # ahead of its red one is silently cancelled.
         lines = sorted(lines, key=lambda point: (point.time, 0 if point.uninherited else 1))
         base_times = [note.time for note in notes] + [point.time for point in lines]
-        # A fake slider sits its offset *after* the snap it was placed on, and
-        # paste lands the clipboard's base on the snapped playhead. A plain fake
-        # slider's own line is on the slider's millisecond rather than the snap,
-        # so nothing copied was on the snap: the base was the slider itself and
-        # the paste dropped it straight onto the playhead, offset gone. Each one
-        # counts its own snap as a candidate base, so a paste lands exactly where
-        # placing it there would.
         if state is not None and getattr(view, "gimmick_layer", None) is not None:
             config = self._gimmick_config("fake_slider")
             shiny = self._shiny_times(state.document)
@@ -8466,15 +7142,6 @@ class MainWindow(QMainWindow):
                 for note in notes if self.is_fake_slider(note)
             ]
         base = min(base_times)
-        # Plain data, not the HitObjects themselves: a paste has to produce
-        # new identities, and holding live objects would let a later edit (or
-        # an undo) mutate what the clipboard "contains".
-        # How far each object sits off its own snap, measured here rather than
-        # recomputed on paste: a gimmick object is deliberately 1-2ms off the
-        # grid (a fake slider's line, a barline restore) and that offset is the
-        # structure, while the *snap* it is measured from has to be the
-        # destination's. Storing both is what lets a paste land on the snap
-        # without flattening the structure onto it. See `_paste_notes`.
         divisor = int(view.snap_divisor)
         self._clipboard_divisor = divisor
 
@@ -8482,27 +7149,11 @@ class MainWindow(QMainWindow):
             return int(time_ms) - osu_snap_ms(
                 snap_time(view.snap_points, float(time_ms), grid))
 
-        # Relative to the anchor's own, because the anchor is pasted *onto* the
-        # destination snap: its offset from the source grid is spent by the
-        # paste itself, and counting it again moved the whole clipboard by it.
         base_off_grid = _off_grid(base)
 
         def residual(time_ms: float) -> int:
             return _off_grid(time_ms) - base_off_grid
 
-        # And each object's *own* grid, as a drag keeps it (`own_divisor`). On
-        # the view's 1/4 a 1/8 note is 46.875ms off, stored as a whole 47 and
-        # added back to a truncated 1/4 gridline: the fraction was lost, and 16
-        # of 480 pasted notes on Libertas landed a millisecond off their snap,
-        # which Resnap then moved (tools/measure_paste_snap.py). Both are kept:
-        # the own grid is only trusted where it lands within Resnap's reach,
-        # see `_paste_landing`.
-        #
-        # The grid *combined with* the view's and the anchor's: the anchor
-        # lands on one of the view's gridlines and everything else keeps its
-        # distance from the anchor, so a beat note pasted onto a 1/4 line is a
-        # 1/4 note there (on its own 1/1 it was snapped a whole 1/4 away), and
-        # with a triplet as the anchor every other note is a 1/12 one.
         base_grid = own_divisor(view.snap_points, float(base)) or 1
 
         def _combined(time_ms: float) -> int | None:
@@ -8524,8 +7175,6 @@ class MainWindow(QMainWindow):
                 **own(note.time),
                 "x": note.x, "y": note.y, "type": note.type, "hit_sound": note.hit_sound,
                 "extras": tuple(note.extras), "hit_sample": note.hit_sample,
-                # A spinner's length, taken now: its extras hold an absolute
-                # end, which the paste moves with it (extras_at).
                 "length": (note.end_time - note.time) if note.is_spinner and note.end_time is not None else None,
             }
             for note in notes
@@ -8550,8 +7199,6 @@ class MainWindow(QMainWindow):
         state = self._states.get(self._difficulty_for_view(self._active_chart_view))
         if state is None:
             return
-        # Matched by uid against the difficulty's own list, which is kept in
-        # time order -- the order osu! numbers objects in.
         picked = {note.uid for note in notes}
         breaks = break_periods(state.document.lines)
         indexes = [number for number, note in combo_numbers(state.document.hit_objects, breaks)
@@ -8568,17 +7215,6 @@ class MainWindow(QMainWindow):
         state = self._states.get(difficulty_path) if difficulty_path is not None else None
         if state is None:
             return
-        # Snap the paste anchor to the grid. The playhead is wherever audio
-        # happens to be, which is almost never exactly on a division, so
-        # pasting at the raw position landed a copied pattern a few
-        # milliseconds off every snap it was built on. `snap_points` rather
-        # than the document's own timing: in a gimmick layer that is the base
-        # snapshot, and the document's 60000 BPM lines have no usable grid.
-        # `osu_snap_ms`, the same truncation the playhead itself lands on
-        # (`TimeAxisMixin.snap_ms`) -- rounding to nearest here put the paste a
-        # millisecond *ahead* of the cursor on every beat whose fractional part
-        # was at least .5, which is why a pattern pasted a few beats along kept
-        # ending up one millisecond off the grid it was copied from.
         anchor = view.current_time if at_time is None else at_time
         base = osu_snap_ms(max(0.0, snap_time(view.snap_points, anchor, view.snap_divisor)))
 
@@ -8600,10 +7236,6 @@ class MainWindow(QMainWindow):
                 original_index=next_index,
             ))
             next_index += 1
-        # Never a second point of the *same kind* on a millisecond that already
-        # has one -- the same rule the barline generator follows, for the same
-        # reason: of two red lines on a millisecond only the first is ever read,
-        # and a second green line there just overrides the one already in it.
         taken = {
             kind: {
                 round(p.time) for p in state.document.timing_points
@@ -8635,7 +7267,6 @@ class MainWindow(QMainWindow):
             commands.append(InsertTimingPoints(lines))
         if not commands:
             return
-        # One undo step for the whole paste, structures included.
         state.history.push(CompositeCommand(commands, "paste_notes"), state)
         with self._refresh_cycle():
             self._refresh_difficulty_views(difficulty_path)
@@ -8668,11 +7299,6 @@ class MainWindow(QMainWindow):
         """
         raw = base + int(entry["offset"])
         if "own_divisor" in entry:
-            # On the object's own grid first (see `_copy_notes`), which is
-            # what keeps a 1/8 note copied at 1/4 on its 1/8 snap -- but only
-            # within Resnap's reach of where the shift put it: across a BPM
-            # change a note on a 500ms beat is "1/1", and the new section's
-            # 1/1 grid is up to half a beat away (30500 became 30400).
             own_grid, own_residual = int(entry["own_divisor"]), int(entry["own_residual"])
             landed = osu_snap_ms(
                 snap_time(view.snap_points, float(raw - own_residual), own_grid)) + own_residual
@@ -8693,9 +7319,6 @@ class MainWindow(QMainWindow):
         if not points:
             return
         base = points[0].time
-        # Each point's distance off its own snap, as the note copy records it
-        # (see `_copy_notes`), so the delta paste lands on the destination's
-        # grid rather than carrying this one's truncation along.
         divisor = int(view.snap_divisor)
         self._sv_clipboard_divisor = divisor
 
@@ -8703,11 +7326,6 @@ class MainWindow(QMainWindow):
             return int(time_ms) - osu_snap_ms(snap_time(view.snap_points, float(time_ms), divisor))
 
         base_off_grid = off_grid(base)
-        # `offset` is what the millisecond-delta paste (the Editor page's own
-        # SV view) uses; the list's own order is what the index-mapped paste
-        # (a gimmick SV layer) walks instead, since `selected_points` is
-        # already sorted by time -- see `_paste_sv_points` on why the two
-        # views need different targets and both need the same clipboard.
         self._sv_clipboard = [
             {
                 "offset": point.time - base,
@@ -8744,11 +7362,6 @@ class MainWindow(QMainWindow):
         if state is None:
             return
 
-        # None from `_sv_layer_times` means "owns every millisecond", which is
-        # the *delta* case, not the empty one -- the Kiai and Sound Volume layer
-        # is a gimmick layer that owns them all. Collapsed with `or ()` it came
-        # out as owning none, so every paste there found no targets, toasted and
-        # did nothing. Only a layer with its own scattered set maps by index.
         layer_id = getattr(view, "gimmick_layer", None)
         owned_times = (
             self._sv_layer_paste_times(layer_id, state.document) if layer_id is not None else None
@@ -8785,16 +7398,10 @@ class MainWindow(QMainWindow):
                 )
             return
 
-        # Same grid snap as the note paste -- see _paste_notes.
         base = osu_snap_ms(max(0.0, snap_time(
             extract_timing_points(state.document), view.current_time, view.snap_divisor,
         )))
         divisor = getattr(self, "_sv_clipboard_divisor", 0) or int(view.snap_divisor)
-        # The pattern's first line lands on the cursor's snap *plus the preset
-        # Position offset* (owner, 2026-10-18), the one Generate SV remembers:
-        # with -5 there, a pasted effect sits 5ms ahead of its notes like a
-        # generated one, whatever offset the copied lines had. Landed onto the
-        # grid first and offset after, or the snap would pull it back.
         lead = self.settings.int_value(
             "sv_generate/position_offset", SVFunctionDialog.DEFAULT_POSITION_OFFSET_MS)
         pasted = [
@@ -8811,7 +7418,6 @@ class MainWindow(QMainWindow):
         self._refresh_difficulty_sv_views(difficulty_path)
         self.status.setText(tr("MainWindow", "Pasted {count} SV points.").format(count=len(pasted)))
 
-    # -- "one object per millisecond" -----------------------------------------
 
     @staticmethod
     def _next_original_index(state: DifficultyState) -> int:
@@ -8886,9 +7492,6 @@ class MainWindow(QMainWindow):
         yellow), and which red lines a generator may write against the chart's
         own timing is that generator's decision, not this one's.
         """
-        # Last of a tie, so `kept` carries the value that was in force. Walked
-        # backwards for that reason and re-reversed, rather than letting the
-        # first one win and silently changing the speed a batch produces.
         kept: list = []
         seen: set[int] = set()
         for point in reversed(points):
@@ -8924,9 +7527,6 @@ class MainWindow(QMainWindow):
         kat is a finisher clap, not a finisher replacing the clap. Kat is
         clap (owner, 2026-11-04); it was whistle from 2026-10-24, osu!'s W.
         """
-        # Taiko gameplay ignores hit-object x/y entirely; center is the
-        # convention used elsewhere in this codebase (e.g. the fake-slider
-        # gimmick literal).
         x, y = PLAYFIELD_WIDTH // 2, PLAYFIELD_HEIGHT // 2
         combo_bit = TYPE_NEW_COMBO if new_combo else 0
         finisher_bit = HITSOUND_FINISH if big else 0
@@ -9084,21 +7684,11 @@ class MainWindow(QMainWindow):
         and following two different difficulties at once is how an overlay
         starts disagreeing with the chart under it.
         """
-        # The Editor page only. That page is where several
-        # difficulties are open side by side; the gimmick page edits exactly
-        # one, and sounding some other difficulty's notes over it would be
-        # hearing a chart that is not on screen. `_show_page` re-applies on
-        # the way back.
         if (
             hasattr(self, "page_stack")
             and self.page_stack.currentIndex() != PAGE_EDITOR
         ):
             return self.state
-        # "Active" here means the view last clicked into, not the window's
-        # active difficulty: with several difficulties side by side, the one
-        # being edited is the one worth hearing. Editor-page frames only -- a
-        # gimmick layer stays the last focused view after leaving that page.
-        # getattr: focus events start arriving before either exists.
         focused = getattr(self, "_tool_state", None) and self._last_focused_editor_view
         for frame in getattr(self, "_editor_views", ()):
             if focused is not None and focused in (
@@ -9159,9 +7749,6 @@ class MainWindow(QMainWindow):
             state = self._states.get(difficulty_path)
             if state is None:
                 return
-            # Placing or deleting a note must make it audible without reopening the
-            # map, but only the difficulty actually being played is scheduled --
-            # editing a sibling in another view changes nothing you can hear.
             if self._hitsound_state() is state:
                 self._reschedule_hitsounds(state)
             for frame in self._editor_views:
@@ -9173,10 +7760,6 @@ class MainWindow(QMainWindow):
                 gameplay_view = getattr(frame, "gameplay_view", None)
                 if gameplay_view is not None:
                     gameplay_view.refresh_notes(state.document)
-            # The gimmick layers show a difficulty like any other view does, and
-            # every path that edits it -- undo, a right-click delete, a BPM retype --
-            # arrives here. Refreshing them anywhere but here left one of those
-            # paths behind each time.
             pairing = self._gimmick_pairing
             if pairing is not None and pairing.target == difficulty_path:
                 self._refresh_gimmick_views()
@@ -9184,7 +7767,6 @@ class MainWindow(QMainWindow):
                 self.timeline.refresh_notes(state.document)
                 self.refresh_canvas()
 
-        # -- M4: SV point editing -------------------------------------------------
 
     def _add_sv_point(self, difficulty_path: Path, time_ms: float, sv: float) -> None:
         state = self._states.get(difficulty_path)
@@ -9194,15 +7776,9 @@ class MainWindow(QMainWindow):
         template = active_point_at(ordered, time_ms)
         point = TimingPoint.inherited_at(
             round(time_ms), max(0.01, sv),
-            # Kiai is a property of the active point, so a new SV point that
-            # doesn't carry it forward silently ends the kiai section it was
-            # dropped into.
             kiai=bool(template.kiai) if template is not None else False,
             template=template,
         )
-        # _insert_sv_points enforces one inherited point per millisecond, so
-        # clicking on top of an existing green line replaces it instead of
-        # quietly stacking a second one behind it.
         self._insert_sv_points(state, [point], "add_sv_point")
         self._refresh_difficulty_sv_views(difficulty_path)
 
@@ -9283,9 +7859,6 @@ class MainWindow(QMainWindow):
         state = self._states.get(difficulty_path)
         if state is None:
             return
-        # Inherited only: an uninherited point is a BPM section, not SV
-        # editor scope, and deleting the last one would leave the map
-        # without any timing at all.
         victim = next((p for p in state.document.timing_points if p.uid == uid and not p.uninherited), None)
         if victim is None:
             return
@@ -9320,12 +7893,6 @@ class MainWindow(QMainWindow):
             self._gimmick_snap_divisor() if layer_id is not None
             else int(self.editor_snap_combo.currentData())
         )
-        # Prefill with the SV the first and last objects of the sweep play at,
-        # so "Generate" with nothing changed is a no-op rather than a jump to
-        # some arbitrary ramp. It read the SV in force at the drag's edges
-        # before, and a drag starting a little ahead of a run's first note
-        # read the line before the run (2.70 -> 2.00 opened as 2.00 -> 2.00).
-        # The edges stay the fallback for a range with nothing in it.
         targets = (
             self._sv_generation_times(state, start_ms, end_ms, {"placement": "notes"}, layer_id)
             if state is not None else []
@@ -9340,8 +7907,6 @@ class MainWindow(QMainWindow):
             position_offset=(
                 self._gimmick_config(layer_id).sv_offset_ms if layer_id is not None else None
             ),
-            # Layer 6's BPM filter defaults to the BPM in force where the drag
-            # started, which only the base snapshot can answer honestly.
             base_timing=(
                 self._gimmick_pairing.base_timing
                 if layer_id == "sv_barline" and self._gimmick_pairing is not None else None
@@ -9351,9 +7916,6 @@ class MainWindow(QMainWindow):
             return
         params = dialog.parameters()
         if layer_id is not None:
-            # Written back before generating, because the layer decides which
-            # milliseconds it owns from this number -- generate first and the
-            # sweep would land where the layer is not yet looking.
             self._gimmick_config(layer_id).sv_offset_ms = params["position_offset"]
         self._generate_sv(difficulty_path, start_ms, end_ms, params, layer_id=layer_id)
 
@@ -9372,8 +7934,6 @@ class MainWindow(QMainWindow):
         if state is None:
             return
         ordered = sorted_by_time(state.document.timing_points)
-        # Prefilled with the volume already in force at each end, so Generate
-        # with nothing changed is a no-op -- same reasoning as the SV dialog.
         initial = active_point_at(ordered, start_ms)
         final = active_point_at(ordered, end_ms)
         dialog = SVFunctionDialog(
@@ -9430,9 +7990,6 @@ class MainWindow(QMainWindow):
         `(-0.001, -0.001)`, the canonical fake slider length.
         """
         if layer_id is not None:
-            # The objects themselves, unshifted: `_generate_sv` applies the
-            # layer's offset as the position offset, and applying it here too
-            # would double it.
             times = set(self._sv_layer_object_times(layer_id, state.document) or ())
             if layer_id == "sv_fake_slider" and params.get("include_shiny"):
                 times |= self._shiny_times(state.document)
@@ -9443,12 +8000,6 @@ class MainWindow(QMainWindow):
             wanted_bpm = params.get("only_red_line_bpm")
             if wanted_bpm is not None:
                 low_bpm, high_bpm = wanted_bpm
-                # Layer 6's BPM filter. Keyed on the exact millisecond first: these
-                # times *are* red-line milliseconds, rounded, and a line at 1234.6
-                # rounds to 1235, where active_uninherited_at would answer with the
-                # line before it instead. The walk-back is the fallback for a
-                # position that is not itself a red line, where the governing one
-                # is the only sensible answer.
                 reds = {
                     round(point.time): point.bpm
                     for point in sorted_by_time(state.document.timing_points)
@@ -9465,15 +8016,6 @@ class MainWindow(QMainWindow):
             wanted_length = params.get("only_fake_slider_length")
             if wanted_length is not None:
                 low_length, high_length = wanted_length
-                # Layer 5's length filter: two fake sliders can occupy the exact
-                # same millisecond (a Don/Kat's squash, a plain slider offset the
-                # same amount) and look identical in the editor while encoding two
-                # different things through `length` alone -- see
-                # gimmick_session.FAKE_SLIDER_MAX_LENGTH on why the sign and
-                # magnitude of a near-zero length is meaningful rather than noise.
-                # Keyed on the millisecond the same way the BPM filter is; unlike a
-                # red line's BPM a fake slider's length has no formula to drift
-                # from, so the range check itself needs no tolerance.
                 lengths = {
                     round(note.time): note.length
                     for note in state.document.hit_objects
@@ -9491,13 +8033,9 @@ class MainWindow(QMainWindow):
             divisor = max(1, int(params.get("snap_divisor", 4)))
             timing_points = extract_timing_points(state.document)
             times: list[float] = []
-            # snap_time rounds to the *nearest* division, which can land just
-            # before the range; step forward once when it does.
             cursor = snap_time(timing_points, start_ms, divisor)
             if cursor < start_ms - 0.001:
                 cursor += active_uninherited_at(timing_points, cursor).beat_length / divisor
-            # Guard against a pathological beat length producing an endless
-            # walk; 500 matches the old generator's own cap.
             while cursor <= end_ms + 0.001 and len(times) < 501:
                 times.append(cursor)
                 step = active_uninherited_at(timing_points, cursor + 0.001).beat_length / divisor
@@ -9551,22 +8089,8 @@ class MainWindow(QMainWindow):
             self.show_toast(tr("MainWindow", "No notes in the selected range to generate SV on."))
             return
 
-        # Progress runs across the points that are actually generated, not
-        # across the dragged range. With note placement the last note is
-        # usually well before where the drag ended, so normalising by the
-        # dragged duration meant the final point never reached the requested
-        # final rate -- the one value a user picking "1.0x to 2.5x" cares most
-        # about getting exactly.
         span = times[-1] - times[0]
         offset = params.get("position_offset", SVFunctionDialog.DEFAULT_POSITION_OFFSET_MS)
-        # A green line already sitting on a generation time, in the regular
-        # editor, keeps that time rather than being shoved to the offset
-        # position: the offset exists to land a *new* point slightly before
-        # the note it governs, and applying it here instead left the old line
-        # untouched (its ms didn't match the shifted one _insert_sv_points
-        # replaces by) and added a second, offset line right beside it. A
-        # gimmick layer's points never sit on the object's own ms to begin
-        # with, so its offset always applies.
         existing_times = (
             {
                 round(point.time) for point in state.document.timing_points
@@ -9574,13 +8098,6 @@ class MainWindow(QMainWindow):
             }
             if layer_id is None and not params.get("replace_existing") else set()
         )
-        # Red lines in the range (owner, 2026-10-18). A red line resets SV to
-        # 1.0x, so a note sitting on one had its sweep thrown away: its green
-        # line went `offset` early, the red line followed and reset it. On a
-        # red line's own millisecond the offset is ignored and the green goes
-        # on the red, after it in file order. A red line with no note on it is
-        # left alone (owner): it is not a point of the sweep. Not in a gimmick
-        # layer: its red lines are structures.
         red_times = (
             {
                 round(point.time) for point in state.document.timing_points
@@ -9588,9 +8105,6 @@ class MainWindow(QMainWindow):
             }
             if layer_id is None else set()
         )
-        # Oscillation is indexed, not timed: it alternates on every *point*, so
-        # unlike a sweep its shape cannot be read off elapsed time. Built up
-        # front for the whole run, then indexed alongside it.
         oscillate = params.get("oscillate", "")
         wobble = oscillating_series(
             params["initial_rate"],
@@ -9603,8 +8117,6 @@ class MainWindow(QMainWindow):
         ) if oscillate else []
         points = []
         for index, source_time in enumerate(times):
-            # Measured from where the point *belongs*, not from where the
-            # offset moves it, so a -5ms lead-in doesn't skew the curve.
             t = 0.0 if span <= 0 else (source_time - times[0]) / span
             unoffset_ms = round(source_time)
             time_ms = (
@@ -9618,58 +8130,30 @@ class MainWindow(QMainWindow):
                     params["function"], t, params["initial_rate"], params["final_rate"],
                 )
                 rate = params["initial_rate"] + (params["final_rate"] - params["initial_rate"]) * eased
-            # A typed reference BPM is the same compensation against a BPM
-            # the mapper names instead of the one the range starts on.
             reference_bpm = params.get("relative_bpm") or (
                 start_bpm if params["relative_to_final_bpm"] else None
             )
             if reference_bpm:
-                # Compensate for a BPM change across the range so the
-                # perceived scroll speed matches `rate` regardless of where
-                # the local BPM lands, not just the raw multiplier.
-                #
-                # Scroll distance is SV / beat_length, so it goes as SV * BPM
-                # -- to hold it steady as BPM rises, SV has to come *down*.
-                # This read `local / start`, which compounded the BPM change
-                # instead of cancelling it: at 180 -> 360 BPM a requested 1.5x
-                # wrote 3.0 and scrolled four times the intended speed, where
-                # TaikoEditor (`SVFunctionTool` lines 488, 510) writes 0.75.
-                # The regression test only covered a range with no BPM change
-                # in it, where the ratio is 1.0 either way and the direction
-                # cannot be seen.
                 local_bpm = active_uninherited_at(state.document.timing_points, time_ms).bpm or reference_bpm
                 if local_bpm:
                     rate = rate * (reference_bpm / local_bpm)
-            # Kiai belongs to the active point, so a generated sweep that
-            # doesn't carry it forward switches kiai off for the whole range
-            # it covers. Read per point, not once: a range can cross a kiai
-            # boundary.
             active = active_point_at(ordered, source_time)
             points.append(TimingPoint.inherited_at(
                 time_ms, max(0.01, rate),
                 kiai=bool(active.kiai) if active is not None else False,
                 omit_first_barline=(params["omit_barline"] and index == 0),
-                # The same point kiai comes from. Sweeping across a volume
-                # change used to copy the range's opening volume onto every
-                # generated line, silently undoing the change.
                 template=active,
             ))
 
-        # One undo step regardless of point count, and regardless of how many
-        # existing green lines the sweep replaces.
         command = self._insert_points_command(state.document, points, "generate_sv")
         if params.get("replace_existing"):
-            # Every green line in the range goes, not only those a new one
-            # lands on (owner, 2026-10-17) -- the range widened by the offset,
-            # which is where the new lines go. On a gimmick layer only the
-            # layer's own: another structure's line is not this sweep's.
             owned = self._sv_layer_times(layer_id, state.document) if layer_id is not None else None
             low, high = start_ms + min(offset, 0) - 0.5, end_ms + max(offset, 0) + 0.5
             landing = {round(point.time) for point in points}
             old = [
                 point for point in state.document.timing_points
                 if not point.uninherited and low <= point.time <= high
-                and round(point.time) not in landing  # _insert_points_command's own
+                and round(point.time) not in landing
                 and (owned is None or round(point.time) in owned)
             ]
             if old:
@@ -9743,23 +8227,12 @@ class MainWindow(QMainWindow):
                 sv_view = getattr(frame, "sv_view", None)
                 if sv_view is not None:
                     sv_view.refresh_points(state.document)
-                # An SV or BPM edit changes where the gameplay viewer puts every
-                # note after it -- that is the point of the view -- so it belongs on
-                # the timing-point refresh path as well as the note one.
                 gameplay_view = getattr(frame, "gameplay_view", None)
                 if gameplay_view is not None:
                     gameplay_view.refresh_points(state.document)
-            # The gimmick layers again -- see _refresh_difficulty_views. A timing
-            # edit is the one they care about most: red lines *are* the barline
-            # layer's content, and the SV layers are nothing else.
             pairing = self._gimmick_pairing
             if pairing is not None and pairing.target == difficulty_path:
                 self._refresh_gimmick_views()
-            # Two different difficulties now: what is heard and what the bars
-            # describe. A volume edit changes no note, so the note-refresh path
-            # never runs -- but it is exactly the edit that has to become
-            # audible at once, since hearing it is how you tell you have set it
-            # right.
             if self._hitsound_state() is state:
                 self._reschedule_hitsounds(state)
             if self.state is state:
@@ -9796,10 +8269,6 @@ class MainWindow(QMainWindow):
             self._density_views.remove(density_view)
 
         difficulty_path = getattr(frame, "difficulty_path", None)
-        # A gimmick layer lives in the gimmick page's own stack, not in an
-        # Editor-page difficulty group -- and the two can name the same
-        # difficulty, so looking one up by path would prune a group this frame
-        # was never in.
         group_layout = (
             None if getattr(frame, "gimmick_layer", None) is not None
             else self._editor_view_groups.get(difficulty_path) if difficulty_path is not None
@@ -9889,9 +8358,6 @@ class MainWindow(QMainWindow):
         if getattr(self, "_selected_toggle_style_applied", False):
             return
         self._selected_toggle_style_applied = True
-        # Appended to the sheet as written, not to styleSheet(): that is the
-        # active theme's translation, and kept as the source it pinned the
-        # window's navy to whichever theme the app started in.
         self.setStyleSheet(
             (self.property(theme.SOURCE_PROPERTY) or self.styleSheet())
             + """
@@ -9946,11 +8412,8 @@ class MainWindow(QMainWindow):
         super().showEvent(event)
         self._follow_screen()
         self._apply_selected_toggle_style()
-        # Checked whenever one plays, so it is sized for its bold label.
         for button, _actions in getattr(self, "_autoplay_menus", ()):
             fit_button_width(button)
-        # Sized for its widest label, so the speed row does not re-flow as
-        # the rate is dragged.
         for button, *_controls in getattr(self, "_custom_rate_controls", ()):
             text, widths = button.text(), []
             for label in (tr("MainWindow", "Custom"), "200%" + RATE_PITCH_MARK):
@@ -9959,56 +8422,21 @@ class MainWindow(QMainWindow):
             button.setText(text)
             button.setFixedWidth(max(widths))
         self.misc_page.fit_buttons()
-        # One size for every tool button, across both rows: they swap in and out
-        # of the same spot, so per-label widths made the row re-flow on every
-        # switch. Here rather than at build time because the toggle style above
-        # is the last thing to change how wide a label wants to be -- and
-        # measured rather than hard-coded, or the longest translation is exactly
-        # the one that clips.
-        # heights=True: TOOL_BUTTON_HEIGHT is a floor, and the polished hint is
-        # what a label actually needs -- typed at 32 the descenders were clipped.
         equalize_button_widths(
             [*self.tool_buttons.values(), self.finisher_button, self.new_combo_button,
              *self.sv_tool_buttons.values()],
             heights=True,
         )
-        # The gimmick rows are sized as their own set rather than folded into
-        # the call above: "2. Fake Slider" is the widest label in the program,
-        # and sharing one width would stretch the Editor page's row to match it.
-        # Heights only -- see equalize_button_widths on why this row cannot
-        # afford a uniform width any more.
         equalize_button_widths(self._gimmick_row_buttons, heights=True, widths=False)
-        # Resnap is an action beside the tools, not one of them: its own width,
-        # measured after the stylesheet the same as theirs.
         equalize_button_widths([self.resnap_button], heights=True, widths=False)
-        # Same reasoning for the two playback rows, and the same reason it
-        # cannot happen at build time: the window's stylesheet (padding
-        # included) is applied after the pages are built, so a button measured
-        # there reports a width its padded self does not fit in.
-        # Play and the speeds are apart now on the Editor and Gimmick pages
-        # (speed went to the status bar), so each is measured on its own.
         equalize_button_widths([self.editor_play_button])
         equalize_button_widths(self.editor_playback_speed_buttons)
         equalize_button_widths([self.timeline_play_button, *self.playback_speed_buttons])
-        # Three playback rows, not two. The gimmick page's was left out of this
-        # and so kept its build-time hint: unpadded, and measured before the
-        # checked rule could make "100%" heavier -- five pixels short of its own
-        # label, on the page this program is mostly used on.
         equalize_button_widths([self.gimmick_play_button])
         equalize_button_widths(self.gimmick_playback_speed_buttons)
-        # Page tabs: each pinned to what its label costs *checked* (bold), per
-        # button so the four keep their ragged widths. Measured here, under
-        # the segment's sheet -- at build time the frame's padding had not
-        # applied, and the selected page clipped the last letter of its name.
-        # Timing Reference... too: a permanent status bar widget is squeezed
-        # to whatever the message leaves it unless it has a width of its own.
         for button in (*self.page_button_group.buttons(), self.gimmick_reference_button):
             button.ensurePolished()
             fit_button_width(button)
-        # The header and the Fancy sub-toolbar, floored at their labels. A
-        # window that can shrink puts these rows at their minimum, which is
-        # the stylesheet-short hint: "Reset Applied Transforms" drew at 177px
-        # for 202px of label, Settings at 81 for 93.
         equalize_button_widths(
             [*self.app_header.findChildren(QPushButton), self.reset_button, self.export_button],
             widths=False)
@@ -10021,9 +8449,6 @@ class MainWindow(QMainWindow):
             for key, control in self.controls.get(group, {}).items()
         }
         return {
-            # Store the actual index as the primary identity. currentData() may
-            # be empty or duplicated in older combo configurations, which made
-            # both sides eventually fall back to the same transformation.
             "index": combo.currentIndex(),
             "text": combo.currentText(),
             "data": combo.currentData(),
@@ -10053,9 +8478,6 @@ class MainWindow(QMainWindow):
         combo.setCurrentIndex(target_index)
         combo.blockSignals(False)
 
-        # Rebuild this side exactly once. The copied snapshot remains immutable
-        # while Don and Kat are restored, so neither side can overwrite the
-        # other side's source state during repeated swaps.
         ref["rebuild"]()
 
         for key, value in snapshot["values"].items():
@@ -10076,7 +8498,6 @@ class MainWindow(QMainWindow):
         ):
             return
 
-        # Capture both complete states before changing either UI page.
         snapshots = {
             "don": self._snapshot_transform_group("don"),
             "kat": self._snapshot_transform_group("kat"),
@@ -10108,8 +8529,6 @@ class MainWindow(QMainWindow):
         for name in GUI_TRANSFORMATIONS: combo.addItem(display_name(name), name)
 
         shape_card = inspector_card(layout, tr("MainWindow", "Shape"))
-        # Tight sides: every pixel of the card's padding comes off four tiles,
-        # and at 12px "Vertical Taiko" and "Random Walk" were elided.
         shape_card.setContentsMargins(4, 10, 4, 12)
         tiles = QWidget()
         grid = QGridLayout(tiles)
@@ -10158,10 +8577,6 @@ class MainWindow(QMainWindow):
         equation_keyboard_button.setCheckable(True)
         equation_keyboard_button.setProperty("role", "ghost")
         equation_keyboard_button.setStyleSheet("QPushButton { border: 1px solid #3a4554; }")
-        # No typed width. 38px was narrower than the window stylesheet's own
-        # 16px of padding either side left room for, so the button covered its
-        # keyboard glyph; AlignLeft below already keeps it to its own hint,
-        # which is recomputed once that stylesheet lands.
         equation_keyboard_button.setVisible(False)
         equation_keyboard = self._create_equation_keyboard(group)
         equation_keyboard_button.toggled.connect(equation_keyboard.setVisible)
@@ -10175,8 +8590,6 @@ class MainWindow(QMainWindow):
             while form.count():
                 item = form.takeAt(0)
                 if item.widget() is not None:
-                    # Hidden now: deleteLater waits for the event loop, and
-                    # until then the old shape's rows drew over the new ones.
                     item.widget().hide()
                     item.widget().deleteLater()
 
@@ -10207,8 +8620,6 @@ class MainWindow(QMainWindow):
                             points=list(dialog.accepted_points)
                             self.last_drawing_points=points
                             self.drawing_points[active_group]=points
-                            # Share the strokes with every other group that is also
-                            # set to Drawing, so Split Don/Kat previews both halves.
                             for group_name,refs in self._transform_page_refs.items():
                                 if str(refs["combo"].currentData() or "")=="drawn_path":self.drawing_points[group_name]=points
                             self.preview_cache.clear();self.schedule_preview()
@@ -10329,10 +8740,6 @@ class MainWindow(QMainWindow):
             audio_path=audio_path,
             background_path=background_path,
         )
-        # Matches the cursor TimelineGameplay.load_document starts at, so
-        # activating a freshly-parsed state doesn't jump the audio to 0:00.
-        # A difficulty with no notes yet is the file a mapper is about to
-        # map into, so it opens at 0 rather than being refused.
         state.playhead_ms = float(
             document.hit_objects[0].time if document.hit_objects else 0.0
         )
@@ -10360,21 +8767,13 @@ class MainWindow(QMainWindow):
             self.player.setSource(QUrl.fromLocalFile(str(state.audio_path)))
 
         self.timeline.load_document(state.document)
-        # Not `set_schedule` directly: a pinned playback difficulty outlives a
-        # change of active difficulty. See `_hitsound_state`.
         self._apply_hitsound_source()
         self.timeline.set_snap_divisor(int(self.snap_combo.currentData()))
         self._reload_timing_bars(state)
-        # Fancy Arranger's own density chart always reflects the active
-        # difficulty (unlike Editor-page density views, which are
-        # per-chosen-difficulty and don't reload on activation).
         self.fancy_density.load_document(state.document, state.duration_hint)
 
         self.canvas.set_background(str(state.background_path) if state.background_path else None)
         self._sync_backdrops()
-        # The box is what Ctrl+S / Export write, so left at its 7.0 default it
-        # overwrote every map's own CircleSize. Only the canvas listens to
-        # `changed`, so this redraws and marks nothing dirty.
         self.circle_size_control.set_value(difficulty_setting(state.document, "CircleSize", 5.0))
 
         for button in (
@@ -10417,12 +8816,10 @@ class MainWindow(QMainWindow):
         if state.source_path in self._editor_view_groups:
             return
         remembered = self._session_views.get(state.source_path)
-        # Only onto an empty page: switching difficulty with views already
-        # open adds that difficulty's pair, as it always did.
         if remembered and not self._editor_view_groups:
             for view_type, path, locked in remembered:
                 if not path.is_file():
-                    continue  # deleted since; nothing to show
+                    continue
                 count = len(self._editor_views)
                 self._add_editor_view(view_type, path)
                 if locked and len(self._editor_views) > count:
@@ -10431,9 +8828,6 @@ class MainWindow(QMainWindow):
                 return
         self._add_editor_view("chart", state.source_path)
         self._add_editor_view("sv", state.source_path)
-        # Opened from song select, the pair comes with a gameplay preview
-        # under it (owner, 2026-10-09); another difficulty opened from inside
-        # the editor gets the pair alone.
         if self._gameplay_with_defaults:
             self._add_editor_view("gameplay", state.source_path)
 
@@ -10451,8 +8845,6 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, tr("MainWindow", "Open failed"), str(error))
             return
 
-        # A different difficulty picked on song select starts without mods
-        # (owner, 2026-10-17); coming back to the same one keeps them.
         previous = getattr(self, "state", None)
         if (self.page_stack.currentIndex() == PAGE_LIBRARY and previous is not None
                 and previous.source_path != state.source_path and self._mods):
@@ -10460,9 +8852,6 @@ class MainWindow(QMainWindow):
 
         self._activate_state(state)
 
-        # Opening a map from the song list (or the header's Open .osu) means
-        # you want to edit it, so follow it to the Editor. Switching
-        # difficulty while already on a working page leaves you there.
         if self.page_stack.currentIndex() == PAGE_LIBRARY:
             self._show_page(PAGE_EDITOR)
 
@@ -10497,8 +8886,6 @@ class MainWindow(QMainWindow):
         source = Path(dropped_path).resolve()
         destination = self.source_path.parent / source.name
         if source != destination:
-            # A byte-identical image already in the set is used as it is,
-            # rather than copied in again as name_2.jpg.
             try:
                 destination = place_file(source, self.source_path.parent)
             except Exception as error:
@@ -10506,10 +8893,6 @@ class MainWindow(QMainWindow):
                 return
         set_document_background(self.document, destination.name)
         self.current_background_path = destination
-        # Neither line above goes through a Command, so history.dirty stayed
-        # False and Ctrl+S ("Nothing to save.") silently skipped writing the
-        # new reference -- this was the only way a background actually
-        # reached disk before Export or Apply to Original.
         self.state.history.touch()
         self.canvas.set_background(str(destination))
         self._sync_backdrops()
@@ -10538,11 +8921,6 @@ class MainWindow(QMainWindow):
     def _calculate_selected_transform(
         self,
     ) -> dict[int, tuple[int, int]]:
-        # Time order, not key order (R11). sorted(self.selected) was
-        # time-ordered only by the accident that original_index followed file
-        # order -- which stopped being true once notes could be inserted and
-        # pasted, since those get the next free key regardless of when they
-        # sit. Every chunked transformation depends on this ordering.
         indexes = self.state.notes_in_time_order() if self.state is not None else []
 
         if not indexes:
@@ -10662,8 +9040,6 @@ class MainWindow(QMainWindow):
         requested_dy = new_y - old_y
         clicked_group = group
         if group == "all":
-            # All Notes uses either note kind only as a drag anchor. The group
-            # selection method returns the whole selection in this mode.
             clicked_group = "don"
         self._canvas_dragged(
             clicked_group,
@@ -10681,9 +9057,6 @@ class MainWindow(QMainWindow):
         controls["y"].set_value(round(y))
 
     def _sync_center_controls_after_drag(self, offset_key: str, dx: float, dy: float) -> None:
-        # Position X/Y are always synchronized by the existing drag code.
-        # Center X/Y are transformation parameters and should visually track
-        # the same translation without triggering a transformation rebuild.
         groups = ("all",) if not self._is_split_mode() else (offset_key,)
         for group in groups:
             controls = self.controls.get(group, {})
@@ -10723,8 +9096,6 @@ class MainWindow(QMainWindow):
         if sync_controls:
             self._sync_position_controls(offset_key)
         elif dx != requested_dx or dy != requested_dy:
-            # A slider request reached a playfield edge. Keep the displayed
-            # value aligned with the actual clamped translation.
             self._sync_position_controls(offset_key)
         self._sync_center_controls_after_drag(offset_key, dx, dy)
         self.refresh_canvas()
@@ -10810,14 +9181,6 @@ class MainWindow(QMainWindow):
         self.preview_offsets = {"all": [0.0, 0.0], "don": [0.0, 0.0], "kat": [0.0, 0.0]}
         for group in self.position_controls:
             self._sync_position_controls(group)
-        # The transformation is still selected on the same notes, so the next
-        # preview -- a click on the canvas or the timeline, any control --
-        # recomputed it from the positions it had just been applied to, with the
-        # drag offset gone: the notes snapped back to the transformation's
-        # pre-drag layout on screen while the committed ones sat elsewhere.
-        # What was just applied *is* the preview for this selection and these
-        # settings, until either changes or the history moves (the revision is
-        # in the key, so an undo recomputes as before).
         self.preview_cache = {self._preview_key(self._preview_specs()): {}}
         self.state.sync_preview_to_applied()
         self.refresh_canvas()
@@ -10943,7 +9306,6 @@ class MainWindow(QMainWindow):
         if state is None or not state.history.can_redo(): return
         state.history.redo(state); self._after_history_change(state)
 
-    # -- mods ------------------------------------------------------------
 
     _mods: frozenset = frozenset()
 
@@ -11031,8 +9393,6 @@ class MainWindow(QMainWindow):
         self._set_autoplay_choice(style, binding, left)
 
     def _set_autoplay_choice(self, style, binding: str, left: bool) -> None:
-        # The binding and hand are kept while Off, so turning it back on
-        # plays the way it last did.
         self._autoplay_choice = (style, binding, left)
         self._autoplay = (style, binding, left) if style is not None else None
         self.settings.set_value("playback/autoplay", f"{style or ''},{binding},{int(left)}")
@@ -11045,8 +9405,6 @@ class MainWindow(QMainWindow):
 
     def _restore_autoplay(self) -> None:
         saved = self.settings.string_value("playback/autoplay", "")
-        # kddk full alt until the user picks otherwise (owner, 2026-10-10).
-        # Off is saved as an empty style, so it survives a restart.
         style, binding, left = ((saved or autoplay.FULL_ALT) + ",,").split(",")[:3]
         self._set_autoplay_choice(
             style if style in autoplay.STYLES else None,
@@ -11145,8 +9503,6 @@ class MainWindow(QMainWindow):
         for button, slider, pitch_box, value in getattr(self, "_custom_rate_controls", ()):
             button.setChecked(self._custom_rate is not None)
             button.setText(self._custom_rate_text() or tr("MainWindow", "Custom"))
-            # Blocked: these follow the rate, and a slider dragged onto 75%
-            # must not hear its own echo as a second choice.
             for widget in (slider, pitch_box):
                 widget.blockSignals(True)
             slider.setValue(round(rate * 100))
@@ -11187,7 +9543,6 @@ class MainWindow(QMainWindow):
             if self._custom_rate:
                 self._set_custom_rate(None)
             rate, pitch = RATE_MODS[rate_mod] if rate_mod else (1.0, False)
-            # Pitch first: the engine reads both on its next grain, in order.
             self.player.set_pitch_shift(pitch)
             self._change_playback_speed(rate)
         for view in self._gameplay_views:
@@ -11222,50 +9577,21 @@ class MainWindow(QMainWindow):
         if chip is not None:
             text = " ".join(part for part in (mod_string(self._mods), self._custom_rate_text()) if part)
             chip.setText(text)
-            # Not on song select (owner, 2026-10-17): the mods are the
-            # editor's, and its preview plays without them.
             chip.setVisible(bool(text) and self.page_stack.currentIndex() != PAGE_LIBRARY)
 
     def _change_playback_speed(self,rate:float)->None:
-        # Re-anchor from *our own* playhead, sampled before the rate changes --
-        # never from self.player.position(). That value is whole milliseconds
-        # (seek_audio deliberately keeps the real one fractional), it is stale
-        # by up to one backend report, it is 0 whenever no media loaded or the
-        # backend has not reported yet, and reading it *after* setPlaybackRate
-        # means whatever the backend extrapolates into it is computed with the
-        # new rate against playback still running at the old one. Every one of
-        # those fired on the speed-button click, which is why 25/50/75% looked
-        # wrong while 100% -- the startup default nobody ever clicks -- did not.
-        # The clock restarts immediately after the sample and before the rate
-        # is applied, so the handover is continuous: position up to here at the
-        # old rate, everything after it at the new one.
-        # The *source* clock needs the same handover, and for the same reason.
-        # _source_clock_position extrapolates the last backend report forward
-        # by elapsed real time * playbackRate(), so leaving it alone here would
-        # replay the interval since that report at the new rate. Reports land
-        # tens of milliseconds apart, so at 0.25x that mis-extrapolation is
-        # comfortably past POSITION_ALLOWABLE_ERROR_MS -- the interpolated
-        # clock would then *snap* to a wrong source on the very next frame,
-        # which is the speed-button jump this scheme exists to remove. Rebase
-        # it on the old rate first, then let the new one run from there.
         rate=float(rate)
         self.latest_audio_position=self._source_clock_position()
         self._source_report_clock.restart()
         self.audio_anchor_position=self._predicted_audio_position();self.audio_anchor_clock.restart()
         self._last_predicted_position=self.audio_anchor_position
         self.player.setPlaybackRate(rate)
-        # See _advance_interpolated_clock: the backend goes quiet for around a
-        # tenth of a second here, and the playhead waits it out rather than
-        # running on into the silence.
         self._awaiting_rate_report = self.player.playbackState() == QMediaPlayer.PlayingState
         for button in (
             getattr(self,"playback_speed_buttons",[])
             + getattr(self,"editor_playback_speed_buttons",[])
             + getattr(self,"gimmick_playback_speed_buttons",[])
         ):
-            # The speed the song is at, whoever set it: HT/DC light 75% too
-            # (owner's call), and DT/NC light nothing, since there is no 150%.
-            # A Custom rate lights only Custom, even at 50% with the pitch moved.
             active=abs(float(button.property("playbackRate"))-rate)<0.0001 and not self._custom_rate
             button.blockSignals(True);button.setChecked(active);button.blockSignals(False)
         self._sync_mod_controls()
@@ -11289,21 +9615,10 @@ class MainWindow(QMainWindow):
             self.player.pause()
             self._set_views_playing(False)
             self.play_button.setText(tr("MainWindow", "Play"))
-            # The glyph buttons keep their typed "▶" for good: it is only
-            # there for width, and swapping in the wider "❚❚" grew the button
-            # under the glyph on every Play.
             if hasattr(self,"fancy_play_glyph"):self.fancy_play_glyph.set_playing(False)
             if hasattr(self,"editor_play_glyph"):self.editor_play_glyph.set_playing(False)
             if hasattr(self,"gimmick_play_glyph"):self.gimmick_play_glyph.set_playing(False)
         else:
-            # The anchor is already the playhead, to the fraction of a
-            # millisecond seek_audio kept there on purpose; self.player.position()
-            # would round it off, or hand back 0 before the backend has ever
-            # reported. So: leave it alone, and restart the clock *after*
-            # play() rather than before it, because the backend produces no
-            # audio while play() is still setting itself up and counting that
-            # setup as elapsed song time is what put the playhead ahead of the
-            # music for the first second of every resume.
             self._set_views_playing(True)
             self.player.play()
             self.audio_anchor_clock.restart()
@@ -11327,12 +9642,6 @@ class MainWindow(QMainWindow):
         position=max(0.0,float(position)); self.audio_anchor_position=position; self.latest_audio_position=position
         self.audio_anchor_clock.restart(); self._source_report_clock.restart(); self._last_predicted_position=position
         self._awaiting_rate_report=False
-        # No hitsound cursor to move: `TimeStretcher.reset` drops the mixer's
-        # voices and watermark with the overlap tail, so the seek below is the
-        # whole of it.
-        #
-        # A wheel notch during playback can land with a short pause, audio and
-        # playhead together (`playback/wheel_seek_hold_ms`, off by default).
         self._seek_hold_until_ns = 0
         if TimeAxisMixin.wheel_seek_in_progress and \
                 self.player.playbackState() == QMediaPlayer.PlayingState:
@@ -11343,18 +9652,8 @@ class MainWindow(QMainWindow):
                     self.gameplay_frame_clock.nsecsElapsed() + hold_ms * 1_000_000)
         self._unechoed_seeks.append(round(position))
         self.player.setPosition(round(position))
-        # Playing, the frame loop carries the new position to every view on its
-        # next frame -- it reads the anchor reset above -- so a broadcast here
-        # painted every view a second time per notch. On the gimmick page's six
-        # bands that was most of a fast scroll's cost:
-        # tools/measure_wheel_seek.py --gimmick, Nbt-Hwt, a notch every 10ms,
-        # measured 86 of 305 frames late with it.
         if self.player.playbackState() == QMediaPlayer.PlayingState:
             return
-        # Every chart view, not just the shared deck timeline: on the gimmick
-        # page the six layers are chart views, and a seek that reached only
-        # some of them left them disagreeing about where "now" is until the
-        # next frame -- which at deep zoom is a visible jump between bands.
         for view in self._chart_views:
             view.set_time(position,force=True)
         for view in self._sv_views:
@@ -11368,8 +9667,6 @@ class MainWindow(QMainWindow):
 
     _info_prefix = ""
     _info_suffix = ""
-    # gameplay_frame_clock ns until which a wheel seek's pause holds the
-    # playhead; 0 when none is running.
     _seek_hold_until_ns = 0
 
     def _timeline_info_text(self, duration_text: str, position_text: str, snap_text: str) -> str:
@@ -11378,8 +9675,6 @@ class MainWindow(QMainWindow):
         The wheel hints describe the real step size in wheelEvent, which moves
         one snap division per notch and one whole beat with Shift held.
         """
-        # The snap is the slider beside this, and the wheel hints are key
-        # caps after it; this line is what they cannot say.
         return (
             f"{tr('MainWindow', 'Duration')}: {duration_text}   ·   "
             f"{tr('MainWindow', 'Now')}: {position_text}"
@@ -11401,9 +9696,6 @@ class MainWindow(QMainWindow):
         duration = max(0, self.player.duration())
         for bar in getattr(self,"_timing_bars",()): bar.set_duration(duration)
         self._info_duration_ms = duration
-        # Built once here and reused per frame: the labels either side of the
-        # position never move, so looking them up again at 120Hz would rebuild
-        # a string that is identical apart from the middle.
         prefix, suffix = self._timeline_info_text(
             format_time(duration),
             _INFO_POSITION_SLOT,
@@ -11466,26 +9758,12 @@ class MainWindow(QMainWindow):
         running = self.player.playbackState() == QMediaPlayer.PlayingState
         rate = self.player.playbackRate()
         if running and self._awaiting_rate_report:
-            # Measured on WMF: setPlaybackRate stops the backend producing song
-            # time for ~120ms (114ms of it lost across a 0.25x -> 1.0x switch,
-            # 67ms at 1.0x -> 0.75x). Both clocks here extrapolate blind, so
-            # free-running through that stall puts the playhead a tenth of a
-            # second ahead of the music -- which then either snaps back
-            # visibly or, at the slow rates where the drift stays under the
-            # tolerance, simply stays wrong. The audio genuinely is not moving,
-            # so neither is the playhead: hold it until the backend reports
-            # again, and _player_position_changed re-anchors on that report.
             self.audio_anchor_clock.restart()
             return
         if running and self.gameplay_frame_clock.nsecsElapsed() < self._seek_hold_until_ns:
-            # A wheel seek's pause (seek_audio): the engine is writing silence
-            # for the same span, so the playhead waits with it.
             self.audio_anchor_clock.restart()
             return
         if running and getattr(self.player, "is_starved", lambda: False)():
-            # The track is not decoded as far as the seek yet, so no song time
-            # passes (`_Engine._set_starved`). Run on, the playhead left the
-            # audio behind, and a pause there resumed from two places at once.
             self.audio_anchor_clock.restart()
             self._source_report_clock.restart()
             return
@@ -11537,17 +9815,8 @@ class MainWindow(QMainWindow):
         if pending and position == pending[0]:
             pending.popleft()
             if pending:
-                # The echo of a seek a newer one has already replaced. Adopted,
-                # it put the playhead back where it was until the newer echo
-                # landed ~90ms later: seeking just after opening a map showed
-                # the map's start again for that long (2026-10-11, the flaky
-                # test_a_seek_while_paused_lands_where_it_was_put).
                 return
         if self.player.playbackState() != QMediaPlayer.PlayingState:
-            # Qt reports whole milliseconds, so its echo of a seek we just made
-            # would round the fractional playhead away again. Only a real move
-            # -- someone dragging the media control, a backend jump -- is worth
-            # adopting while paused.
             if abs(position - self.latest_audio_position) >= 1.0:
                 self.latest_audio_position = float(position)
                 self._source_report_clock.restart()
@@ -11558,10 +9827,6 @@ class MainWindow(QMainWindow):
         self.latest_audio_position = float(position)
         self._source_report_clock.restart()
         if self._awaiting_rate_report:
-            # First word from the backend since the rate changed, so it is the
-            # only trustworthy thing in the room: re-anchor on it outright
-            # rather than blending toward it from a clock that spent the stall
-            # frozen at the old position.
             self._awaiting_rate_report = False
             self.audio_anchor_position = float(position)
             self.audio_anchor_clock.restart()
@@ -11580,10 +9845,6 @@ class MainWindow(QMainWindow):
         else:
             now_ns = paced_ns
 
-        # osu!'s InterpolatingFramedClock advances once per rendered frame,
-        # by that frame's own real elapsed time -- not the fixed interval
-        # above, so a render that fires a little late advances by how late
-        # it actually was rather than by a nominal amount.
         frame_elapsed_ms = max(0.0, (now_ns - self._last_frame_ns) / 1_000_000.0)
         self._last_frame_ns = now_ns
         self._advance_interpolated_clock(frame_elapsed_ms)
@@ -11592,45 +9853,13 @@ class MainWindow(QMainWindow):
         position=self._predicted_audio_position()
         duration=self.player.duration()
         if duration>0:position=min(position,duration)
-        # Paused, the playhead does not move: _predicted_audio_position only
-        # advances in PlayingState, so every view below would repaint an
-        # identical picture 120 times a second. Seeks and edits repaint through
-        # their own paths (seek_audio, refresh_notes), never through this one.
         if position==self._last_broadcast_position:return
         self._last_broadcast_position=position
-        # Nothing here makes a sound any more. The notes are mixed into the
-        # music stream a grain at a time (`audio_engine.HitsoundMixer`), so a
-        # frame that renders late, early or not at all cannot move them.
-        # What the backend reports is the sample it handed to the device, not
-        # the one reaching the ears -- the difference is the output latency,
-        # which is a constant number of *real* milliseconds. Song time is what
-        # the views are drawn against, so it converts by the playback rate,
-        # Left in real time it would be four times too large at 0.25x.
-        #
-        # The hitsounds do not need this and must not have it: they are in the
-        # same buffer as the music now, so they already carry exactly this
-        # latency, and applying it to them as well would move them off the
-        # music by it. `audio/hitsound_offset_ms` survives as a *trim* against
-        # the music, which is a different thing and much smaller.
-        #
-        # **Only while actually playing.** What the offset compensates is the
-        # lag between the backend handing a sample to the device and that sample
-        # reaching the ears -- a thing that exists only while sound is coming
-        # out. Applied at rest it was subtracted again from every seek: a wheel
-        # notch moved the view forward, the seek came back through here, and the
-        # view landed `offset` short of where it had just been put. At an
-        # ordinary BPM that turned a 125ms notch into 96ms and looked like
-        # nothing; on a high-BPM section, where a notch is a few milliseconds,
-        # it was larger than the step and the view walked *backwards*.
         display = position
         if self.player.playbackState() == QMediaPlayer.PlayingState:
             display -= self.audio_output_offset_ms * self.player.playbackRate()
-        # Broadcast to every chart view on screen, not just the shared
-        # player-deck timeline: Editor-page chart views scroll in lockstep.
         for view in self._chart_views:
             view.set_time(display,force=True)
-        # SV editors ride the same clock, so the green lines scroll past at
-        # exactly the rate the notes above them do.
         for view in self._sv_views:
             view.set_time(display,force=True)
         for view in self._gameplay_views:
@@ -11641,8 +9870,6 @@ class MainWindow(QMainWindow):
         for bar in self._timing_bars:
             bar.set_time(display)
             bar.set_viewport(display,self.timeline.window_ms)
-        # Same frame as the views above, so the number and the bar it labels
-        # never disagree about where the playhead is.
         self._refresh_position_readouts(display)
         if hasattr(self,"editor_timeline_strip"):
             percent=display/duration*100.0 if duration>0 else 0.0
@@ -11691,10 +9918,6 @@ class MainWindow(QMainWindow):
         for state in dirty_states:
             try:
                 for note in state.document.hit_objects:
-                    # .get, not []: a note inserted by an older session (or
-                    # restored by undoing a delete) may predate its
-                    # applied_positions entry, and failing the whole save for
-                    # that is far worse than writing the note where it is.
                     note.x, note.y = state.applied_positions.get(note.original_index, (note.x, note.y))
                 write_osu(
                     state.document, state.source_path, state.document.version,
@@ -11704,18 +9927,12 @@ class MainWindow(QMainWindow):
                 state.history.mark_saved()
                 self._discard_acknowledged.pop(state.source_path, None)
             except PermissionError as error:
-                # The one failure whose message reads as nonsense on its own:
-                # the file is plainly there, and Windows only refuses the
-                # replace because something else is holding it open -- osu!
-                # with the map loaded, which is exactly the gimmick loop.
                 errors.append(
                     f"{state.source_path.name}: {error}\n"
                     + tr("MainWindow", "Close the beatmap in osu! (or any editor holding it) and save again.")
                 )
             except Exception as error:
                 errors.append(f"{state.source_path.name}: {type(error).__name__}: {error}")
-        # Song select's index is mtime-keyed and walked at startup, so a saved
-        # Artist or Title stayed listed as the old one all session.
         for folder in {state.source_path.parent for state in dirty_states}:
             self._library.reload_folder(folder, from_osu=False)
         if errors:
@@ -11747,10 +9964,6 @@ class MainWindow(QMainWindow):
             number += 1
         try:
             for note in self.document.hit_objects:
-                # .get, not []: same reason as save_all_states -- a note
-                # restored by undoing a delete has lost its applied_positions
-                # entry, and failing the whole export for that is far worse
-                # than writing the note where it already is.
                 note.x, note.y = self.applied_positions.get(
                     note.original_index, (note.x, note.y)
                 )
@@ -11829,15 +10042,6 @@ class MainWindow(QMainWindow):
         )
 
 
-# Every gimmick layer's toolbox gets its own numbered keys, derived from the
-# tables above rather than restated: adding a layer to GIMMICK_LAYERS and
-# GIMMICK_TOOLSETS is all it takes for that layer's tools to turn up in
-# Settings with their own group header. settings.py cannot reach in for them
-# (gui.py imports settings, not the other way round), so the tables are
-# handed over instead.
-#
-# The scope is the layer id, which is what stops the seven toolboxes that all
-# start at "1" being reported as conflicts -- see `duplicate_shortcuts`.
 register_shortcut_definitions(
     ShortcutDefinition(
         f"tool_{layer_id}_{index}",
@@ -11852,35 +10056,16 @@ register_shortcut_definitions(
 
 
 def main() -> None:
-    # Before anything else: this may be the staged build, started only to copy
-    # itself over the app folder. It shows no window and relaunches that copy.
     if updater.run_apply_mode(sys.argv):
         return
     update_failure = updater.cleanup_leftovers() if updater.can_install_in_place() else ""
     settings = SettingsManager()
-    # FreeType, not DirectWrite: DirectWrite draws Exo 2 with ClearType's red
-    # and blue fringes whatever the font's style strategy asks for, which on
-    # this navy read as smeared text (owner's screenshots, 2026-09-26). On
-    # the real screen FreeType cut the fringe pixels of one song row from 709
-    # to 104 (the rest is the pink selection bar), with Japanese fallback and
-    # the ★ intact. An explicit -platform or QT_QPA_PLATFORM still wins.
     if sys.platform == "win32" and "-platform" not in sys.argv:
         os.environ.setdefault("QT_QPA_PLATFORM", "windows:fontengine=freetype")
     app=QApplication(sys.argv)
     theme.apply_palette(app)
-    # Without these, QStandardPaths.AppDataLocation resolves to
-    # AppData/Roaming/python -- shared with every other PySide app run by the
-    # same interpreter, and where the song index would have been written.
     app.setOrganizationName(ORGANIZATION_NAME)
     app.setApplicationName(APPLICATION_NAME)
-    # First start only: pick a language before any UI text is built, since Qt
-    # does not retranslate widgets that already exist.
-    #
-    # Keyed on setup/completed, not on language/current: the Settings dialog
-    # writes a language on every Apply, so an existing install already has one
-    # stored and would have skipped this screen without ever showing it.
-    # setup/completed is only set once a songs folder has actually been
-    # chosen, so a cancelled setup is offered again next launch.
     if not settings.bool_value("setup/completed", False):
         dialog = LanguageDialog()
         dialog.exec()
@@ -11890,8 +10075,6 @@ def main() -> None:
     icon=application_icon()
     if not icon.isNull():app.setWindowIcon(icon)
     window = MainWindow()
-    # Last session's size and place, maximized or not; restoreGeometry also
-    # pulls a window back onto the screen if its monitor has since gone.
     geometry = settings.value("window/geometry")
     if isinstance(geometry, (QByteArray, bytes)) and geometry and window.restoreGeometry(QByteArray(geometry)):
         window.show()
@@ -11907,12 +10090,6 @@ def main() -> None:
         )
     window.maybe_check_for_updates()
     launcher_entry.register(settings)
-    # Everything built so far -- modules, the window, its pages -- lives for
-    # the whole session, and the cyclic collector rescanned all of it on every
-    # full pass: 80k objects, 12-13ms, longer than a 120Hz frame, at moments
-    # nothing chose. Frozen, those passes cost nothing measurable (2026-10-11).
-    # Only cyclic garbage made before this line could leak, and there is none
-    # worth having: refcounting still frees everything else.
     gc.collect()
     gc.freeze()
     raise SystemExit(app.exec())

@@ -28,7 +28,6 @@ def setUpModule() -> None:
     _APP = QApplication.instance() or QApplication([])
 
 
-# 120 BPM from 0: a 1/3 line at 333.33ms is written by osu! as 333.
 POINTS = [TimingPoint(time=0.0, beat_length=500.0)]
 
 
@@ -101,7 +100,6 @@ class OwnGridDragTests(_Window):
         changing the snap could never move a note onto the new one."""
         note = self._note_at(1500)
         note.time = 1333
-        # The nearest 1/4 line to 1640 is 1625; the nearest 1/3 line is 1666.67.
         self.assertEqual(self._drag(note, 1640), 1625)
 
     def test_a_note_on_the_current_grid_moves_as_before(self):
@@ -132,7 +130,7 @@ class ResnapCommandTests(_Window):
 
     def test_never_lands_on_an_occupied_millisecond(self):
         stray = self._note_at(1500)
-        stray.time = 1001  # 1000 already holds a note
+        stray.time = 1001
         self.window.resnap_selection()
         self.assertEqual(stray.time, 1001)
 

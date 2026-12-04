@@ -51,7 +51,6 @@ Sprite,Foreground,Centre,"sb.png",320,240
 def make_set(root: Path, name: str, audio: bytes, image: bytes, last: int = 1000, **fields) -> Path:
     folder = root / name
     folder.mkdir()
-    # "audio.mp3" on disk, "Audio.mp3" in the file, as plenty of maps have it.
     (folder / "audio.mp3").write_bytes(audio)
     (folder / "bg.jpg").write_bytes(image)
     path = folder / f"{name}.osu"
@@ -118,7 +117,6 @@ class PackTests(unittest.TestCase):
         self.assertEqual(values["BeatmapSetID"], "-1")
         self.assertEqual((values["Title"], values["TitleUnicode"], values["Creator"]), ("My Pack", "My Pack", "me"))
         self.assertEqual((values["Artist"], values["ArtistUnicode"]), ("Various Artists",) * 2)
-        # Both sets are by "mapper": tagged once, after the source's own.
         self.assertEqual((values["Tags"], values["Source"]), ("a b mapper", "src"))
         self.assertEqual(values["Version"], "Art A - Song A (mapper) [Oni]")
 
@@ -178,7 +176,6 @@ class PackTests(unittest.TestCase):
         self.assertEqual(len(list(updated.folder.glob("*.osu"))), 4)
         self.assertFalse(report.folder.with_name(report.folder.name + " (updating)").exists())
         loaded = metadata.read_keys(parse_osu(updated.files[0]).lines, "Metadata")
-        # Its Creator is the pack's own now: "me" is not tagged as a mapper.
         self.assertEqual(loaded["Tags"], "a b mapper")
 
     def test_an_update_osu_holds_open_leaves_the_old_pack_whole(self):
@@ -204,7 +201,7 @@ class LimitTests(unittest.TestCase):
 
     def test_silent_audio_is_the_length_asked_for(self):
         data = mappack.silent_mp3(900000)
-        self.assertGreaterEqual(len(data) // 72 * 72, 900000)  # 72-byte, 72ms frames
+        self.assertGreaterEqual(len(data) // 72 * 72, 900000)
         self.assertEqual(data[:4], bytes((0xFF, 0xE3, 0x18, 0xC0)))
 
 

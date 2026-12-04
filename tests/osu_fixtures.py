@@ -116,7 +116,6 @@ LEGACY_V4 = (
     b"256,192,1100,1,0\r\n"
 )
 
-# "Artist:Caf\xe9 Latin" - 0xe9 alone is not valid UTF-8, forcing the cp1252 path.
 CP1252 = (
     b"osu file format v14\r\n"
     b"\r\n"
@@ -202,10 +201,6 @@ NO_TIMING_POINTS = (
     b"256,192,2000,1,8,0:0:0:0:\r\n"
 )
 
-# Timed, has audio, and not one note yet: what a mapper creates before
-# mapping anything. Nothing in the format makes this invalid, and every
-# duration and time range the app derives has to survive an empty
-# [HitObjects] rather than the loader refusing the file.
 EMPTY_CHART = (
     b"osu file format v14\r\n"
     b"\r\n"
@@ -234,12 +229,6 @@ EMPTY_CHART = (
     b"[HitObjects]\r\n"
 )
 
-# [Difficulty] AFTER [HitObjects], with no ApproachRate or CircleSize line.
-# write_osu inserts the missing keys at difficulty_index + 1 and then applies a
-# flat `shift` to every hit object's source_line_index, which assumes all
-# insertions precede all hit objects. Here they do not, so the writer indexes
-# past the note block. Unusual but legal: nothing in the format requires
-# [Difficulty] to come first.
 REVERSED_SECTIONS = (
     b"osu file format v14\r\n"
     b"\r\n"
@@ -275,8 +264,6 @@ ALL_FIXTURES = {
     "empty_chart": EMPTY_CHART,
 }
 
-# Kept out of ALL_FIXTURES until the writer handles it, so the shared
-# round-trip tests stay green while this stays a known, tested defect.
 KNOWN_BAD = {
     "reversed_sections": REVERSED_SECTIONS,
 }

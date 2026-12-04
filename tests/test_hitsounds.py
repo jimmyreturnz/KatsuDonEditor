@@ -51,7 +51,6 @@ class SampleChoiceTests(unittest.TestCase):
     def test_each_kind_of_circle_asks_for_its_own_sample(self):
         self.assertEqual(gui.hitsound_keys(circle(0)), ("normal",))
         self.assertEqual(gui.hitsound_keys(circle(0, HITSOUND_CLAP)), ("clap",))
-        # A finisher is its small note's sound with the big one over it.
         self.assertEqual(gui.hitsound_keys(circle(0, HITSOUND_FINISH)), ("normal", "finish"))
         self.assertEqual(
             gui.hitsound_keys(circle(0, HITSOUND_FINISH | HITSOUND_CLAP)), ("clap", "whistle")
@@ -86,7 +85,6 @@ class SampleChoiceTests(unittest.TestCase):
         ])
         self.assertEqual(times, [100.0, 200.0])
         self.assertEqual(keys, ["normal", "clap"])
-        # No timing points given, so nothing is quieter than as authored.
         self.assertEqual(volumes, [1.0, 1.0])
 
     def test_a_real_drumrolls_ticks_sound_and_a_fake_sliders_do_not(self):

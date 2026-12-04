@@ -18,13 +18,10 @@ class VsyncPacerTests(unittest.TestCase):
         times = paced(acquired)
         for a, b in zip(times[1:], times[2:]):
             self.assertLess(abs(b - a - REFRESH), 0.25)
-        # And still with the real clock.
         self.assertLess(abs(times[-1] - acquired[-1]), 3.0)
 
     def test_a_slow_frame_costs_one_refresh_and_the_quick_one_after_it_none(self):
         acquired = [k * REFRESH for k in range(40)]
-        # 1.4, not clock.rs's 1.5: exactly half way rounds up in plain floats,
-        # where Rust's nanosecond Instants land it just under.
         acquired[10] += 1.4 * REFRESH
         for k in range(11, 40):
             acquired[k] += REFRESH
@@ -35,7 +32,6 @@ class VsyncPacerTests(unittest.TestCase):
         self.assertTrue(all(abs(s - 1.0) < 0.05 or abs(s - 2.0) < 0.05 for s in steps), steps)
 
     def test_goes_by_the_refresh_it_sees_not_the_one_it_is_told(self):
-        # Told 60, woken at 100Hz: after the steps it judges by, on a 10ms grid.
         pacer = VsyncPacer()
         times = [pacer.frame_time(k * 10.0, 60.0) for k in range(100)]
         for a, b in zip(times[60:], times[61:]):

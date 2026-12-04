@@ -69,8 +69,6 @@ class ApplicationHookReleaseTests(unittest.TestCase):
         window.close()
 
         with warnings.catch_warnings():
-            # PySide emits "Failed to disconnect" as a RuntimeWarning here --
-            # that warning IS the expected outcome, not a problem.
             warnings.simplefilter("ignore", RuntimeWarning)
             again = QApplication.instance().focusChanged.disconnect(
                 window._editor_view_focus_changed
@@ -116,7 +114,7 @@ class ApplicationHookReleaseTests(unittest.TestCase):
         window = self._window()
         window.close()
 
-        window._release_application_hooks()  # must not raise
+        window._release_application_hooks()
 
     def test_many_windows_do_not_accumulate_event_filters(self):
         """The whole point: N live registrations put N Python calls on every
@@ -130,9 +128,6 @@ class ApplicationHookReleaseTests(unittest.TestCase):
         for window in windows:
             window.close()
 
-        # Only what arrives *after* every window is closed counts: showing and
-        # loading each one fires plenty of events that the spies installed
-        # before it legitimately saw.
         seen.clear()
         probe = gui.QWidget()
         QApplication.instance().sendEvent(probe, gui.QEvent(gui.QEvent.User))
@@ -164,7 +159,6 @@ class OrphanedLayoutItemTests(unittest.TestCase):
 
         wrappers = shiboken6.getAllValidWrappers()
         layouts = [w for w in wrappers if isinstance(w, QLayout)]
-        # indexOf compares pointers, so it can ask about a freed item safely.
         return {
             shiboken6.getCppPointer(w)[0] for w in wrappers
             if isinstance(w, QLayoutItem) and not isinstance(w, QLayout)

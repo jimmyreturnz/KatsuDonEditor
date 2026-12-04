@@ -77,19 +77,13 @@ import sys
 
 sys.path.insert(0, __file__.rsplit("tools", 1)[0])
 
-from audio.audio_engine import (  # noqa: E402
+from audio.audio_engine import (
     CHANNELS, PUMP_INTERVAL_MS, SAMPLE_RATE, TimeStretcher, downmix_to_mono,
     grain_offset_ms,
 )
 
-# gui.py's POSITION_ALLOWABLE_ERROR_MS. Past this much disagreement (times the
-# rate) the interpolating clock stops interpolating and snaps to the source,
-# which on screen is the playhead teleporting.
 SNAP_TOLERANCE_MS = 1000.0 / 60.0 * 2.0
 
-# Pulled a pump tick at a time, not in big blocks: `_Engine._position_ms` reads
-# the correction every PUMP_INTERVAL_MS, so sampling it any coarser than a grain
-# attributes one grain's correction to a transient emitted by another.
 PUMP_FRAMES = int(SAMPLE_RATE * PUMP_INTERVAL_MS / 1000)
 
 CLICK_PERIOD_MS = 500.0
@@ -134,15 +128,8 @@ def errors(source, mono, clicks, rate: float):
     stretcher.reset(0.0)
     out = array.array("h")
     produced = 0
-    # The smoothed splice offset as it stood while each stretch of output was
-    # being handed over. Sampled rather than read once at the end, because
-    # `_Engine._position_ms` reads it live on every pump tick -- taking the
-    # final value and applying it backwards over the whole run is a harness
-    # artifact that reads as a ~90ms bias the engine does not have.
     samples: list[tuple[int, float]] = [(0, 0.0)]
     reported: list[float] = []
-    # Constant for a given rate, so there is nothing to model: see
-    # `grain_offset_ms` for why it is deliberately not per-grain.
     correction = grain_offset_ms(rate)
     while produced < int(SAMPLE_RATE * OUTPUT_SECONDS):
         block = stretcher.pull(source, mono, PUMP_FRAMES, rate)
@@ -166,12 +153,8 @@ def errors(source, mono, clicks, rate: float):
     for at in found:
         correction_then = next(
             (value for edge, value in reversed(samples) if edge <= at), 0.0)
-        # The same expression `_Engine._position_ms` builds.
         where = at * rate / SAMPLE_RATE * 1000.0 + correction_then
         out_errors.append(where - min(clicks, key=lambda c: abs(c - where)))
-    # How the playhead is asked to move between reports. A smooth one advances
-    # PUMP_INTERVAL_MS * rate every tick; anything beyond the tolerance is a
-    # snap, and anything negative is the playhead running backwards.
     ideal = PUMP_INTERVAL_MS * rate
     steps = [b - a for a, b in zip(reported, reported[1:])]
     snaps = sum(1 for s in steps if abs(s - ideal) > SNAP_TOLERANCE_MS * rate)

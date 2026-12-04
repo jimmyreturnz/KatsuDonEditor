@@ -33,9 +33,6 @@ TYPE_NEW_COMBO = 4
 TYPE_SPINNER = 8
 TYPE_HOLD = 128
 
-# A trailing hit sample is "normalSet:additionSet:index:volume:filename".
-# Testing for that shape is what lets sliders with 6, 8 or 9 fields be split
-# correctly, where counting positionally cannot.
 _HIT_SAMPLE = re.compile(r"^\d+:\d+:\d+:\d+:")
 
 _uid_counter = count(1)
@@ -66,7 +63,6 @@ class HitObject:
     source_line_index: int = -1
     uid: int = field(default_factory=_next_uid)
 
-    # -- type predicates ---------------------------------------------------
 
     @property
     def is_circle(self) -> bool:
@@ -88,7 +84,6 @@ class HitObject:
     def is_new_combo(self) -> bool:
         return bool(self.type & TYPE_NEW_COMBO)
 
-    # -- taiko semantics ---------------------------------------------------
 
     @property
     def is_kat(self) -> bool:
@@ -126,7 +121,6 @@ class HitObject:
             return "big_kat" if self.is_finisher else "kat"
         return "big_don" if self.is_finisher else "don"
 
-    # -- slider and spinner accessors, parsed lazily from extras -----------
 
     @property
     def curve(self) -> str | None:
@@ -180,7 +174,6 @@ class HitObject:
         except ValueError:
             return None
 
-    # -- serialization -----------------------------------------------------
 
     def to_line(self, ending: str = "\r\n") -> str:
         parts = [

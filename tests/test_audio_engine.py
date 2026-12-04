@@ -79,8 +79,6 @@ def _tonality(frames: array.array, hz: float = TONE_HZ) -> float:
 class TimeStretchTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        # One tone for the whole class: generating six seconds of sine in
-        # Python is the slowest thing in this file by a wide margin.
         cls.source = _sine(6.0)
         cls.mono = downmix_to_mono(cls.source)
 
@@ -220,8 +218,6 @@ class FadeInTests(unittest.TestCase):
         engine._fade_in(self._constant_block(FADE_FRAMES + 100))
         self.assertEqual(engine._fade_remaining, 0)
         untouched = self._constant_block(10)
-        # A caller only reaches _fade_in while _fade_remaining > 0; calling it
-        # anyway here checks the ramp truly stopped rather than looping.
         out = array.array("h")
         out.frombytes(engine._fade_in(untouched))
         self.assertEqual(list(out[::CHANNELS]), [20000] * 10)
@@ -248,10 +244,6 @@ class FadeInTests(unittest.TestCase):
         engine = _Engine.__new__(_Engine)
         engine._fade_remaining = 0
         self.assertEqual(engine._fade_remaining, 0)
-        # _open_sink also touches self._stretcher, self._sink and self._pump,
-        # none of which this test can build without a QApplication -- the
-        # constant itself, and that _open_sink assigns it, is what is being
-        # guarded, so read the source rather than run the method.
         import inspect
         source = inspect.getsource(_Engine._open_sink)
         self.assertIn("self._fade_remaining = FADE_FRAMES", source)
@@ -274,10 +266,6 @@ class SeekCoalesceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         from PySide6.QtCore import QCoreApplication
-        # QTimer(self) inside seek() needs a real QObject parent and, to be
-        # started at all safely, an application instance -- shared with
-        # whatever else in this process already created one, same pattern as
-        # tests/test_gimmick_editor.py.
         cls._app = QCoreApplication.instance() or QCoreApplication([])
 
     def _playing_engine(self):
@@ -299,7 +287,7 @@ class SeekCoalesceTests(unittest.TestCase):
             engine._pump = SimpleNamespace(stop=lambda: None)
 
         engine._open_sink = fake_open_sink
-        fake_open_sink()  # as play() would: land already "hot"
+        fake_open_sink()
         rebuilds.clear()
         return engine, rebuilds
 
@@ -311,9 +299,9 @@ class SeekCoalesceTests(unittest.TestCase):
 
     def test_a_burst_of_seeks_lands_only_once(self):
         engine, rebuilds = self._playing_engine()
-        engine.seek(1000.0)  # first of the burst: lands immediately
+        engine.seek(1000.0)
         for ms in (1010.0, 1020.0, 1030.0, 1040.0):
-            engine.seek(ms)  # inside SEEK_COALESCE_MS of the last landing: parked
+            engine.seek(ms)
         self.assertEqual(len(rebuilds), 1,
                           "only the first seek of a burst should rebuild the sink")
         self.assertEqual(engine._pending_seek_ms, 1040.0,
@@ -324,12 +312,10 @@ class SeekCoalesceTests(unittest.TestCase):
         engine, rebuilds = self._playing_engine()
         engine.seek(1000.0)
         engine.seek(1010.0)
-        engine.seek(1020.0)  # parked; not landed yet
+        engine.seek(1020.0)
         self.assertEqual(len(rebuilds), 1)
-        engine._land_pending_seek()  # what the timer's own timeout does
+        engine._land_pending_seek()
         self.assertEqual(len(rebuilds), 2)
-        # Within 5ms, not one frame: a landing now adds the time since the
-        # request (see the next test), and a test run is not instantaneous.
         self.assertAlmostEqual(
             rebuilds[-1], 1020.0 / 1000.0 * SAMPLE_RATE, delta=0.005 * SAMPLE_RATE)
         self.assertIsNone(engine._pending_seek_ms)
@@ -341,14 +327,14 @@ class SeekCoalesceTests(unittest.TestCase):
         one's timer fired afterwards and put the audio back on the older
         target."""
         engine, rebuilds = self._playing_engine()
-        engine.seek(1000.0)               # lands
-        engine.seek(1395.0)               # inside the window: parked
+        engine.seek(1000.0)
+        engine.seek(1395.0)
         self.assertEqual(engine._pending_seek_ms, 1395.0)
-        engine._last_seek_wall -= SEEK_COALESCE_MS + 1  # the window has passed
-        engine.seek(1790.0)               # lands immediately
+        engine._last_seek_wall -= SEEK_COALESCE_MS + 1
+        engine.seek(1790.0)
         self.assertIsNone(engine._pending_seek_ms, "the older target is gone")
         self.assertFalse(engine._seek_timer.isActive(), "and its timer with it")
-        engine._land_pending_seek()       # a timeout already queued finds nothing
+        engine._land_pending_seek()
         self.assertAlmostEqual(rebuilds[-1], 1790.0 / 1000.0 * SAMPLE_RATE, delta=1)
 
     def test_a_late_landing_starts_where_the_playhead_has_got_to(self):
@@ -356,8 +342,8 @@ class SeekCoalesceTests(unittest.TestCase):
         audio landing on the bare target 40ms later starts 40ms behind it."""
         engine, rebuilds = self._playing_engine()
         engine.seek(1000.0)
-        engine.seek(1020.0)  # parked
-        engine._pending_seek_wall -= 40  # the request was 40ms ago
+        engine.seek(1020.0)
+        engine._pending_seek_wall -= 40
         engine._land_pending_seek()
         self.assertGreaterEqual(rebuilds[-1], 1060.0 / 1000.0 * SAMPLE_RATE - 1)
         self.assertLess(rebuilds[-1], 1066.0 / 1000.0 * SAMPLE_RATE)
@@ -370,7 +356,7 @@ class SeekCoalesceTests(unittest.TestCase):
 
         engine, _rebuilds = self._playing_engine()
         engine.seek(1000.0)
-        engine.seek(1020.0)  # parked
+        engine.seek(1020.0)
         engine._pending_seek_wall -= 40
         engine._state = QMediaPlayer.PausedState
         engine._land_pending_seek()
@@ -380,10 +366,9 @@ class SeekCoalesceTests(unittest.TestCase):
         engine, rebuilds = self._playing_engine()
         engine.seek(1000.0)
         engine.set_seek_hold_ms(30.0)
-        engine.seek(1020.0)  # parked
+        engine.seek(1020.0)
         engine._pending_seek_wall -= 40
         engine._land_pending_seek()
-        # 40ms elapsed, 30 of them the hold: 10ms of song, and no hold left.
         self.assertGreaterEqual(rebuilds[-1], 1030.0 / 1000.0 * SAMPLE_RATE - 1)
         self.assertLess(rebuilds[-1], 1036.0 / 1000.0 * SAMPLE_RATE)
         self.assertEqual(engine._hold_frames, 0)
@@ -393,7 +378,7 @@ class SeekCoalesceTests(unittest.TestCase):
         meant for a drag."""
         engine, rebuilds = self._playing_engine()
         engine.seek(1000.0)
-        engine._last_seek_wall -= SEEK_COALESCE_MS + 5  # simulate time passing
+        engine._last_seek_wall -= SEEK_COALESCE_MS + 5
         engine.seek(2000.0)
         self.assertEqual(len(rebuilds), 2)
         self.assertIsNone(engine._pending_seek_ms)
@@ -432,8 +417,8 @@ class SeekCoalesceTests(unittest.TestCase):
         still coalesces, which is the whole reason the window exists."""
         engine, rebuilds = self._playing_engine()
         engine.seek(4000.0)
-        engine.seek(4000.0)   # dropped
-        engine.seek(4200.0)   # a genuine move, mid-burst
+        engine.seek(4000.0)
+        engine.seek(4200.0)
         self.assertEqual(len(rebuilds), 1)
         self.assertEqual(engine._pending_seek_ms, 4200.0)
 
@@ -458,7 +443,7 @@ class SeekCoalesceTests(unittest.TestCase):
         it and was held there by its no-backwards clamp."""
         engine, _rebuilds = self._playing_engine()
         engine.seek(1000.0)
-        engine.seek(1500.0)  # parked
+        engine.seek(1500.0)
         self.assertEqual(engine._pending_seek_ms, 1500.0)
         self.assertEqual(self._reports_from_one_fill(engine), [])
 
@@ -496,7 +481,7 @@ class SeekCoalesceTests(unittest.TestCase):
         that has since moved on (load() calls stop() first for this reason)."""
         engine, rebuilds = self._playing_engine()
         engine.seek(1000.0)
-        engine.seek(1010.0)  # parked
+        engine.seek(1010.0)
         engine.stop()
         self.assertIsNone(engine._pending_seek_ms)
         self.assertFalse(engine._seek_timer.isActive())
@@ -627,8 +612,6 @@ class GrainGeometryTests(unittest.TestCase):
         finally:
             TimeStretcher._produce = produce
         self.assertGreater(len(starts), 3)
-        # The read head advances by exactly sequence * rate; a backward search
-        # would put a grain's nominal start below that.
         for index, start in enumerate(starts):
             self.assertAlmostEqual(
                 start, int(index * SEQUENCE_FRAMES * 0.25), delta=1)

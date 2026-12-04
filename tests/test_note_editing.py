@@ -62,13 +62,9 @@ class NoteEditingTests(unittest.TestCase):
         frame = next(f for f in self.window._editor_views if f.view_type == "chart")
         return frame.chart_view
 
-    # -- default state / isolation from the shared Fancy Arranger timeline --
 
     def test_fancy_arranger_timeline_has_no_tool_row_and_stays_select(self):
         self.assertEqual(self.window.timeline.tool, "select")
-        # Nothing wires note_place_requested for the shared timeline, so
-        # emitting it (as a stray keypress/click never could, since its
-        # tool never leaves "select") must not mutate the document.
         before = len(self.state.document.hit_objects)
         self.window.timeline.note_place_requested.emit("don", 12345.0, False, False)
         self.assertEqual(len(self.state.document.hit_objects), before)
@@ -90,7 +86,6 @@ class NoteEditingTests(unittest.TestCase):
         self.window.new_combo_button.setChecked(True)
         self.assertTrue(view.new_combo)
 
-    # -- placement, one per shape --------------------------------------------
 
     def test_place_don(self):
         view = self._chart_view()
@@ -124,7 +119,6 @@ class NoteEditingTests(unittest.TestCase):
         note = next(n for n in self.state.document.hit_objects if n.time == 5000)
         self.assertEqual((note.x, note.y), (gui.PLAYFIELD_WIDTH // 2, gui.PLAYFIELD_HEIGHT // 2))
 
-    # -- deletion, undo/redo --------------------------------------------------
 
     def test_delete_via_signal(self):
         view = self._chart_view()
@@ -145,7 +139,6 @@ class NoteEditingTests(unittest.TestCase):
         self.window.redo()
         self.assertEqual(len(self.state.document.hit_objects), before + 1)
 
-    # -- real mouse events, not just direct signal emission -------------------
 
     def test_real_left_click_places_and_right_click_deletes(self):
         view = self._chart_view()
@@ -179,7 +172,6 @@ class NoteEditingTests(unittest.TestCase):
         self.window.undo()
         self.assertEqual(len(self.state.document.hit_objects), before)
 
-    # -- saving a chosen few ----------------------------------------------------
 
     def _two_dirty(self):
         """The open difficulty and a second one, both with unsaved edits."""
@@ -216,17 +208,16 @@ class NoteEditingTests(unittest.TestCase):
 
         def answer(dialog):
             buttons = dialog.findChildren(gui.QToolButton)
-            buttons[-1].click()  # the second row: other.osu
+            buttons[-1].click()
             self.assertEqual(list(dialog._checks), [self.path])
             return gui.QDialog.Rejected
 
         with mock.patch.object(gui.QMessageBox, "question", return_value=gui.QMessageBox.Yes),                 mock.patch.object(gui.SaveSelectionDialog, "exec", answer):
             self.window._save_clicked()
         self.assertFalse(other.history.dirty)
-        self.assertTrue(other.document.hit_objects)  # reloaded from the file
+        self.assertTrue(other.document.hit_objects)
         self.assertTrue(self.state.history.dirty)
 
-    # -- multi-view refresh -----------------------------------------------------
 
     def test_edit_refreshes_every_open_view_of_the_difficulty(self):
         view = self._chart_view()
@@ -237,10 +228,8 @@ class NoteEditingTests(unittest.TestCase):
 
         self.assertTrue(any(n.time == 12345 for n in second_view.notes))
         self.assertTrue(any(n.time == 12345 for n in self.window.timeline.notes))
-        # The cursor and selection an edit shouldn't disturb.
         self.assertEqual(second_view.selected, set())
 
-    # -- write-to-disk round trip -----------------------------------------------
 
     def test_placed_notes_survive_a_write_round_trip(self):
         view = self._chart_view()
@@ -259,7 +248,6 @@ class NoteEditingTests(unittest.TestCase):
         self.assertEqual(denden.note_kind, "denden")
         self.assertEqual(denden.end_time, 41000)
 
-    # -- locking disables editing -------------------------------------------
 
     def test_locking_the_active_view_disables_content_and_global_tool_row(self):
         frame = next(f for f in self.window._editor_views if f.view_type == "chart")
@@ -302,8 +290,6 @@ class EmptyChartTests(unittest.TestCase):
         self.assertEqual(self.window.state.document.hit_objects, [])
 
     def test_the_playhead_starts_where_the_chart_view_does(self):
-        # TimelineGameplay.load_document parks at 0 with no notes; the two have
-        # to agree or activating the state seeks the audio away from the view.
         self.assertEqual(self.window.state.playhead_ms, 0.0)
         self.assertEqual(self._chart_view().current_time, 0.0)
 
@@ -328,7 +314,6 @@ class EmptyChartTests(unittest.TestCase):
             self.assertFalse(pixmap.isNull(), frame.gimmick_layer)
 
     def test_the_first_note_can_be_placed_and_saved(self):
-        # The whole point: an empty chart exists to be mapped into.
         self._chart_view().note_place_requested.emit("don", 2000.0, False, False)
         self.assertEqual(len(self.window.state.document.hit_objects), 1)
 
@@ -420,7 +405,6 @@ class ShiftMustBeHeldTests(unittest.TestCase):
             gui.QApplication, "queryKeyboardModifiers",
             staticmethod(lambda: Qt.KeyboardModifier.NoModifier),
         ):
-            # Stale cache says Shift; the live state says otherwise and wins.
             with patch.object(
                 gui.QApplication, "keyboardModifiers",
                 staticmethod(lambda: Qt.KeyboardModifier.ShiftModifier),

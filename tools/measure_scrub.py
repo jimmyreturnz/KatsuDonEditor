@@ -26,9 +26,9 @@ import math
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PySide6.QtCore import QCoreApplication, QElapsedTimer, QTimer  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QElapsedTimer, QTimer
 
-from audio import audio_engine  # noqa: E402
+from audio import audio_engine
 
 
 def _make_test_wav(path: str, seconds: float = 30.0) -> None:
@@ -58,9 +58,7 @@ SECONDS = float(raw[2]) if len(raw) > 2 else 3.0
 
 app = QCoreApplication([])
 
-# Tap every device write across the whole run, re-wrapped on every _open_sink
-# the way measure_seek.py does, since the IO object is replaced each time.
-written = []  # (wall_ms, frame_count)
+written = []
 _orig_open_sink = audio_engine._Engine._open_sink
 
 
@@ -99,8 +97,6 @@ def do_scrub():
     base = 10000.0
 
     def fire(i):
-        # A drag sweeping the mouse across the bar: position changes every
-        # move, same as gui.py's mouseMoveEvent -> seek_requested chain.
         player.setPosition(base + i * 200.0)
         if i == N_SEEKS - 1:
             scrub_end[0] = wall.elapsed()
@@ -120,10 +116,6 @@ print(f"{os.path.basename(PATH)}  {N_SEEKS} seeks, {INTERVAL_MS}ms apart "
       f"(a drag firing seek_requested on every mouse move)")
 print(f"scrub burst: wall {scrub_start[0]}ms to ~{scrub_start[0] + N_SEEKS * INTERVAL_MS}ms")
 
-# Gaps between consecutive writes during and shortly after the burst: any gap
-# well over PUMP_INTERVAL_MS (10ms) is the device receiving nothing -- silence
-# -- for that long, which is a real dropout, not a readout artifact (unlike
-# the position-freeze number, this taps the actual bytes handed to the sink).
 burst_lo = scrub_start[0] - 50
 burst_hi = scrub_start[0] + N_SEEKS * INTERVAL_MS + 300
 window = [(t, n) for t, n in written if burst_lo <= t <= burst_hi]

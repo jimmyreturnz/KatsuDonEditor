@@ -88,10 +88,6 @@ class _StubEntryDialog:
 def build_window(tmpdir: Path):
     app = QApplication.instance() or QApplication([])
     window = gui.MainWindow()
-    # Paint cost scales with pixels -- the offscreen platform's default
-    # screen is far smaller than a real maximized window (see CLAUDE.md's
-    # "Two traps"). This harness ends in app.processEvents() after every
-    # placement, which is where that would show up.
     window.resize(1920, 1080)
     window._gimmick_index_path = lambda: tmpdir / "gimmick_index.json"
     window._gimmick_pairings = {}

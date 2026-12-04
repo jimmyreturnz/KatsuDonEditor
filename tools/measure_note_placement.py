@@ -62,7 +62,6 @@ def _timed(name, fn):
 
 
 def instrument(window) -> None:
-    # Instance attributes: gui.py calls these as self.x(...), looked up per call.
     for name in (
         "_next_original_index", "_reschedule_hitsounds", "_refresh_gimmick_views",
         "_refresh_difficulty_views", "_refresh_difficulty_sv_views", "_reload_timing_bars",
@@ -71,7 +70,6 @@ def instrument(window) -> None:
         setattr(window, name, _timed(name, getattr(window, name)))
     window.timeline.refresh_notes = _timed("timeline.refresh_notes", window.timeline.refresh_notes)
     window.hitsounds.set_schedule = _timed("hitsounds.set_schedule", window.hitsounds.set_schedule)
-    # Class level: one entry per view kind, summed over every layer holding one.
     for cls, method in (
         (gui.TimelineGameplay, "refresh_notes"),
         (gui.SVEditorView, "refresh_points"),
@@ -87,9 +85,7 @@ def instrument(window) -> None:
 def build_window(tmpdir: Path):
     app = QApplication.instance() or QApplication([])
     window = gui.MainWindow()
-    window.resize(1920, 1080)  # CLAUDE.md: offscreen's 758x180 understates paint
-    # Keep the pairings MainWindow loaded -- the reference this map is really
-    # edited against is the one worth measuring -- but send any write to tmp.
+    window.resize(1920, 1080)
     window._gimmick_pairings = dict(window._gimmick_pairings)
     window._gimmick_index_path = lambda: tmpdir / "gimmick_index.json"
     window.show()
@@ -97,16 +93,12 @@ def build_window(tmpdir: Path):
     window._load_map_path(MAP, refresh_difficulties=True)
     app.processEvents()
     print(f"open map: {(perf_counter() - start) * 1000:.0f}ms")
-    # Only asked when this map has no saved pairing: take the dialog's default,
-    # which is the difficulty's own timing (listed first).
     choices = window._timing_reference_choices(window.state.source_path)
 
     class Entry(_StubEntryDialog):
         def selected_reference(self):
             return choices[0][1] if choices else None
 
-    # "This difficulty already has gimmicks" is a modal warning, and offscreen
-    # there is nobody to dismiss it -- the first run of this harness hung there.
     with patch.object(gui, "GimmickEntryDialog", Entry), \
             patch.object(gui.QMessageBox, "warning", lambda *a, **k: None):
         if not window._enter_gimmick_page():

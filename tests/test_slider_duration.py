@@ -41,8 +41,6 @@ def setUpModule() -> None:
     _APP = QApplication.instance() or QApplication([])
 
 
-# 223 BPM. Spelled out rather than computed so the fixture is what osu! would
-# have written, and the test shares no arithmetic with the code under test.
 BEAT_LENGTH_223 = 269.058296
 
 SLIDER_LINE = "256,192,84853,2,0,L|320:192,14,25.75"
@@ -163,7 +161,6 @@ class TimelineSliderEndTests(unittest.TestCase):
 
     def test_a_map_with_no_difficulty_section_still_draws_something(self) -> None:
         view, slider = self._view(None, (f"0,{BEAT_LENGTH_223},4,1,0,60,1,0",))
-        # 1.4 assumed: not the mapper's 485 ms, but a positive, drawable end.
         self.assertGreater(view._note_end_time(slider), 84853)
 
 

@@ -228,7 +228,7 @@ class MiscPageTests(WindowTestCase):
         self.assertEqual([parse_osu(p).audio_filename for p in self._written()],
                          ["audio 1.2x.mp3", "audio 1.5x.mp3"])
         self.assertEqual(toasts, [])
-        self.page.convert_rates()  # the same again is refused before any work
+        self.page.convert_rates()
         self.assertIn("already exists", toasts[-1])
 
     def test_the_chosen_format_is_the_one_reused_and_is_remembered(self):
@@ -237,7 +237,7 @@ class MiscPageTests(WindowTestCase):
         page.rate_buttons[1.2].click()
         self.assertIn("1.2x", page.rate_note.text())
         page.rate_format.setCurrentIndex(page.rate_format.findData(".ogg"))
-        self.assertNotIn("reused", page.rate_note.text())  # an MP3 is not the OGG asked for
+        self.assertNotIn("reused", page.rate_note.text())
         self.assertEqual(self.window.settings.string_value("rates/audio_format"), ".ogg")
 
     def test_a_pill_is_a_row_and_rows_start_at_the_chart(self):
@@ -283,11 +283,10 @@ class MiscPageTests(WindowTestCase):
         page.rate_od_mode.setCurrentIndex(1)
         self.assertEqual(page.rate_rows[0].od, rate_change.dt_od(od, 1.5))
         page.rate_od_mode.setCurrentIndex(0)
-        self.assertEqual(page.rate_rows[0].od, od)  # Manual is the chart's own again
+        self.assertEqual(page.rate_rows[0].od, od)
         page.rate_od_mode.setCurrentIndex(1)
         page.rate_table.cellWidget(0, 4).setValue(4.0)
         self.assertEqual((page.rate_rows[0].od, page.rate_od_mode.currentIndex()), (4.0, 0))
-        # The pills follow, so Scale then Manual by clicking still reverts.
         pills = {b.text(): b for b in page.rate_od_mode.parentWidget().findChildren(QPushButton)}
         self.assertTrue(pills["Manual"].isChecked())
         pills["Scale"].click()
@@ -308,17 +307,17 @@ class MiscPageTests(WindowTestCase):
 
     def test_osus_selection_becomes_the_source_and_falls_back_when_it_goes(self):
         page = self.page
-        selected = parse_osu(self.path)  # a separate document: the one osu! has
+        selected = parse_osu(self.path)
         page.rate_buttons[1.2].click()
         image = QImage(32, 18, QImage.Format_RGB32)
         image.fill(0xff3366)
         page._osu_read((("folder", self.path.name), selected, image))
         self.assertIs(page._rate_document, selected)
-        self.assertIsNotNone(page.rate_banner._art)  # osu!'s map's background
+        self.assertIsNotNone(page.rate_banner._art)
         self.assertIn("selected in osu!", page.rate_original.text())
-        page._osu_read((("folder", self.path.name), None, None))  # unchanged: nothing moves
+        page._osu_read((("folder", self.path.name), None, None))
         self.assertIs(page._rate_document, selected)
-        page._osu_read(None)  # osu! closed
+        page._osu_read(None)
         self.assertIs(page._rate_document, self.state.document)
         self.assertIn("being edited", page.rate_original.text())
 
@@ -345,8 +344,6 @@ class MiscPageTests(WindowTestCase):
     def test_the_name_template_and_a_typed_name(self):
         page = self.page
         page.rate_buttons[1.2].click()
-        # The suite shares one settings file, and every later test would
-        # read this template.
         self.addCleanup(self.window.settings.set_value, "rates/name_template", rate_change.DEFAULT_NAME_TEMPLATE)
         page.rate_name_template.setText("{name} at {bpm}BPM ({rate}x)")
         bpm = round(page._rate_chart[0] * 1.2)
@@ -360,8 +357,6 @@ class MiscPageTests(WindowTestCase):
         toasts = []
         self.window.show_toast = toasts.append
         page = self.page
-        # The suite shares one settings file, and every later test would
-        # read this template.
         self.addCleanup(self.window.settings.set_value, "rates/name_template", rate_change.DEFAULT_NAME_TEMPLATE)
         page.rate_name_template.setText("{name} fast")
         for rate in (1.2, 1.3):
@@ -390,11 +385,11 @@ class MiscPageTests(WindowTestCase):
         self.page.add_difficulty(self.path)
         self.assertEqual(self.page.pack_table.rowCount(), 1)
         self.assertEqual(len(toasts), 2)
-        self.assertFalse(self.page.pack_create.isEnabled())  # no title, no creator yet
+        self.assertFalse(self.page.pack_create.isEnabled())
         self.page.pack_title.setText("Pack")
         self.page.pack_creator.setText("me")
         self.assertTrue(self.page.pack_create.isEnabled())
-        self.assertTrue(self.page.pack_delete.isChecked())  # on by default
+        self.assertTrue(self.page.pack_delete.isChecked())
         self.assertEqual(self.page.pack_count.format(), f"2 / {mappack.DIFFICULTY_LIMIT}")
 
     def test_tags_are_collected_for_the_delete_difficulty_and_counted(self):
@@ -403,7 +398,7 @@ class MiscPageTests(WindowTestCase):
         self.page.add_difficulty(self.path)
         expected = mappack.merge_tags(values.get("Tags", ""), values.get("Creator", ""))
         self.assertEqual(self.page.pack_tags.text(), expected)
-        self.page.add_difficulty(self.path)  # refused: nothing added twice
+        self.page.add_difficulty(self.path)
         self.assertEqual(self.page.pack_tags.text(), expected)
         self.page.pack_title.setText("Pack")
         self.page.pack_creator.setText("me")
@@ -411,7 +406,7 @@ class MiscPageTests(WindowTestCase):
         self.page.pack_tags.setText("x" * 1001)
         self.assertIn("1001 / 1000", self.page.pack_tags_count.text())
         self.assertFalse(self.page.pack_create.isEnabled())
-        self.page.pack_delete.setChecked(False)  # no Delete, so no limit to keep
+        self.page.pack_delete.setChecked(False)
         self.assertTrue(self.page.pack_create.isEnabled())
 
     def test_a_loaded_pack_takes_new_difficulties_and_updates(self):
@@ -425,7 +420,7 @@ class MiscPageTests(WindowTestCase):
         self.page.add_difficulty(self.path)
         self.page.pack_title.setText("Pack")
         self.page.pack_creator.setText("me")
-        self.assertFalse(self.page.pack_update.isEnabled())  # nothing loaded
+        self.assertFalse(self.page.pack_update.isEnabled())
         self.page.pack_tags.setText("hand edited")
         self.page.create_pack()
         folder = songs / "Various Artists - Pack"
@@ -456,7 +451,7 @@ class MiscPageTests(WindowTestCase):
         self.page.create_pack()
         folder = songs / "Various Artists - Pack"
         self.page.load_pack(folder)
-        dropped = self.page.pack_tags.text().split()[0]  # one of the difficulty's own
+        dropped = self.page.pack_tags.text().split()[0]
         self.page.pack_tags.setText(" ".join(self.page.pack_tags.text().split()[1:] + ["new"]))
         with mock.patch.object(mappack.QFile, "moveToTrash", side_effect=lambda p: shutil.rmtree(p) is None):
             self.page.create_pack(update=True)
@@ -464,7 +459,7 @@ class MiscPageTests(WindowTestCase):
         written = metadata.read_keys(parse_osu(delete).lines, "Metadata")["Tags"].split()
         self.assertIn("new", written)
         self.assertNotIn(dropped, written)
-        self.assertNotIn(dropped, self.page.pack_tags.text().split())  # reloaded as written
+        self.assertNotIn(dropped, self.page.pack_tags.text().split())
 
     def test_only_the_packs_own_box_asks_for_a_drop(self):
         self.assertIn("Select a difficulty", self.page.pack_original.text())
@@ -484,13 +479,13 @@ class MiscPageTests(WindowTestCase):
             self.assertIn("no background", self.page.pack_original.text())
         else:
             self.assertFalse(self.page.pack_original.pixmap().isNull())
-        self.page._set_pack_background(self.path)  # not an image: the well stays empty
+        self.page._set_pack_background(self.path)
         self.assertIn("on the right", self.page.pack_original.text())
 
     def test_tags_boxes_are_tall_enough_for_the_whole_allowance(self):
         for box in (self.page.pack_tags, self.page.fields["Tags"]):
             box.resize(400, 40)
-            box.fit_height()  # hidden, its resizeEvent waits for show()
+            box.fit_height()
             per_line = box.viewport().width() // box.fontMetrics().averageCharWidth()
             self.assertGreaterEqual(box.minimumHeight(), 1000 // per_line * box.fontMetrics().lineSpacing())
 

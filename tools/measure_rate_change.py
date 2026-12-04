@@ -38,14 +38,12 @@ player.playbackStateChanged.connect(
 
 wall = QElapsedTimer()
 wall.start()
-buffers = []  # (wall_ms, start_time_ms, duration_ms, rms, frames)
+buffers = []
 
 
 def received(buf):
     raw = buf.constData()
     fmt = buf.format()
-    # Whatever the backend hands us: only the two float/int16 shapes turn up in
-    # practice, and an unknown one is worth seeing rather than silently scoring 0.
     code = fmt.sampleFormat()
     if code == fmt.SampleFormat.Float:
         samples, scale = array.array("f"), 1.0
@@ -56,8 +54,6 @@ def received(buf):
                         buf.duration() / 1000.0, -1.0, buf.frameCount()))
         return
     samples.frombytes(bytes(raw)[:len(bytes(raw)) // samples.itemsize * samples.itemsize])
-    # Peak, not mean: a slice that is mostly quiet but has one real transient in
-    # it is not the silence this harness is looking for.
     peak = max((abs(v) for v in samples), default=0.0) / scale
     buffers.append((wall.elapsed(), buf.startTime() / 1000.0,
                     buf.duration() / 1000.0, peak, buf.frameCount()))
@@ -85,8 +81,6 @@ app.exec()
 if errors:
     print(f"ERRORS: {errors}")
 if not buffers:
-    # The tap is FFmpeg-only, so WMF reaches here every time. The position
-    # trace below is the only view of that backend this harness gets.
     print("no audio buffers delivered -- the tap saw nothing (expected on WMF)")
 
 change_at = next((t for t, label in events if label.startswith("setPlaybackRate")), 0)
@@ -112,10 +106,6 @@ if buffers:
     print(f"peak before: {max(before, default=0):.4f} ({len(before)} buffers)")
     print(f"peak after : {max(after, default=0):.4f} ({len(after)} buffers)")
 
-# The position trace is the only view of a backend the tap cannot see, and it
-# answers the question that matters on its own: did the backend actually adopt
-# the rate it was asked for, or is it still running at the old one while the
-# editor's clock has already switched?
 print()
 moving = [p for p in positions if p[1] > 0]
 for name, seq in (("before", [p for p in moving if p[0] < change_at]),
@@ -129,16 +119,8 @@ steps = sorted({b[1] - a[1] for a, b in zip(moving, moving[1:])
 print(f"position steps after change: {steps[:6]}")
 print(f"playbackRate() reads back as: {player.playbackRate()}")
 
-# A rate change that makes the backend restate its position -- a jump, or worse a
-# jump back to 0 -- is adopted by the editor as a fresh source reading and drags
-# the displayed playhead with it. That is what "the offset deviated" looks like
-# from in here, so measure the discontinuity rather than assuming smoothness.
 jumps = [(b[0] - change_at, a[1], b[1]) for a, b in zip(positions, positions[1:])
          if abs((b[1] - a[1]) - (b[0] - a[0]) * TO_RATE) > 25 and b[0] >= change_at]
-# How long the backend stops producing song time at the switch. A stall here is
-# invisible to `position()` afterwards -- the rate looks right again -- but the
-# editor's clock free-ran through it at the new rate, so every millisecond of
-# stall is a millisecond the playhead is permanently ahead of the music.
 window = [(t - change_at, ms) for t, ms in positions if -200 <= t - change_at <= 600]
 if window:
     stalls = [(a[0], b[0] - a[0]) for a, b in zip(window, window[1:]) if b[1] == a[1]]

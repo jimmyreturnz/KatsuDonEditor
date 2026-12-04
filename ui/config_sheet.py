@@ -58,8 +58,6 @@ def ui_asset(name: str) -> str:
     for root in roots:
         path = root / "assets" / "ui" / name
         if path.is_file():
-            # As written: the art carries pink-theme colours, and theme.css()
-            # swaps in the active theme's copy as the sheet is set.
             return path.as_posix()
     return (roots[-1] / "assets" / "ui" / name).as_posix()
 
@@ -159,9 +157,6 @@ def control_stylesheet() -> str:
     """
 
 
-# Joined pills: a group of choices reads as one control, and only the pressed
-# ones are pink -- with solid pink pills in a row, the pressed one differed by a
-# shade. The bottom border is the non-colour cue for "pressed".
 SEGMENT_STYLE = """
 QFrame#segment { background: #252d39; border: 1px solid #3a4554; border-radius: 6px; }
 QFrame#segment QPushButton {
@@ -181,8 +176,6 @@ def segmented(buttons) -> QFrame:
     frame = QFrame()
     frame.setObjectName("segment")
     frame.setStyleSheet(SEGMENT_STYLE)
-    # Its own height, centred in the row, rather than the row's full height
-    # with the pills floating in the middle of it.
     frame.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
     layout = QHBoxLayout(frame)
     layout.setContentsMargins(2, 2, 2, 2)
@@ -192,9 +185,6 @@ def segmented(buttons) -> QFrame:
         button.setFocusPolicy(Qt.NoFocus)
         layout.addWidget(button)
         if button.isCheckable():
-            # A pressed pill is drawn bold, and its size hint was measured at
-            # the regular weight -- so the pressed one clipped its own label
-            # by a pixel (tools/check_button_widths.py). 9px padding each side.
             bold = QFont(button.font())
             bold.setWeight(QFont.Weight.Bold)
             button.setMinimumWidth(QFontMetrics(bold).horizontalAdvance(button.text()) + 20)
@@ -213,8 +203,6 @@ def bind_segments(combo: QComboBox, labels: list[str] | None = None) -> QFrame:
     group.setExclusive(True)
     for index in range(combo.count()):
         text = labels[index] if labels else combo.itemText(index)
-        # Doubled: a button reads a lone "&" as a shortcut marker, and
-        # "A & B" came out as "A  B".
         button = QPushButton(text.replace("&", "&&"))
         button.setCheckable(True)
         group.addButton(button, index)
@@ -266,8 +254,6 @@ def bind_tiles(combo: QComboBox, tiles: list[tuple[str, QPixmap]]) -> QWidget:
         tile.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
         tile.setText(text)
         tile.setIcon(QIcon(picture))
-        # Logical size: a picture drawn at 2x for a sharp edge otherwise
-        # takes twice its room.
         tile.setIconSize(picture.deviceIndependentSize().toSize())
         tile.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         tile.setMinimumWidth(0)
@@ -488,8 +474,6 @@ class Section(QFrame):
         outer.addLayout(self.grid)
         self._row = 0
         self._column = 0
-        # (widget, span) in order, or None for a row break: what `reflow`
-        # lays out again when a field is shown or hidden.
         self._items: list[tuple[QWidget, int] | None] = []
 
     def add(self, widget: QWidget, span: int = 1) -> QWidget:
@@ -548,16 +532,11 @@ class Section(QFrame):
 class ConfigSheet(QWidget):
     """Rail | sections | explain panel. See the module docstring."""
 
-    # The key of the section the pointer or focus is now in: a diagram that
-    # draws a different picture per section (barline vs anti-barline) listens.
     section_changed = Signal(str)
 
     def __init__(self, rail: bool = True, explain: bool = True, parent=None, paged: bool = False) -> None:
         super().__init__(parent)
         self.setStyleSheet(SHEET_STYLE)
-        # Paged: the rail shows one section at a time instead of scrolling to
-        # it. For a sheet whose sections all fit at once, where scrolling to
-        # one moves nothing and a rail click looked dead (owner, 2026-10-18).
         self.paged = paged
         self.sections: dict[str, Section] = {}
         self._rail_buttons: dict[str, QPushButton] = {}
@@ -629,7 +608,6 @@ class ConfigSheet(QWidget):
             panel.addStretch(1)
             layout.addWidget(self.explain)
 
-    # -- building ---------------------------------------------------------
 
     def add_section(self, key: str, title: str, subtitle: str = "", color: str | None = None,
                     in_rail: bool = True) -> Section:
@@ -681,9 +659,6 @@ class ConfigSheet(QWidget):
         target = scrub or (widget if isinstance(widget, QAbstractSpinBox) else None)
         for spin in [widget, *widget.findChildren(QAbstractSpinBox)]:
             if isinstance(spin, QAbstractSpinBox):
-                # A spin box sizes its minimum to its whole range: 1000000.000
-                # BPM is wider than half a card, and the column cannot scroll
-                # sideways, so the card clipped instead.
                 spin.setMinimumWidth(96)
         if target is not None:
             _Scrub(caption, target)
@@ -691,7 +666,6 @@ class ConfigSheet(QWidget):
         self.register_help(box, label, help_text, default, extra=(widget, target))
         for each in (widget, target):
             if each is not None:
-                # How set_row_visible finds the whole field (label included).
                 each.setProperty("sheetField", box)
         return box
 
@@ -707,7 +681,6 @@ class ConfigSheet(QWidget):
             line = QLabel(note)
             line.setObjectName("fieldNote")
             line.setWordWrap(True)
-            # Under the label, not under the switch.
             line.setContentsMargins(40, 0, 0, 0)
             column.addWidget(line)
         self.register_help(box, check.text(), help_text or note, default, extra=(check,))
@@ -735,7 +708,6 @@ class ConfigSheet(QWidget):
         if caption:
             self.explain_caption.setText(caption.upper())
 
-    # -- behaviour --------------------------------------------------------
 
     def show_help(self, key: str | None) -> None:
         if self.explain is None:
@@ -781,7 +753,6 @@ class ConfigSheet(QWidget):
         if not self._rail_buttons or self.paged:
             return
         bar = self.column.verticalScrollBar()
-        # At the very bottom the last card may never reach the top.
         keys = list(self._rail_buttons)
         current = keys[-1] if value >= bar.maximum() > 0 else keys[0]
         if value < bar.maximum() or bar.maximum() == 0:
@@ -830,7 +801,6 @@ class SheetDialog(QDialog):
 
         head = QFrame()
         head.setObjectName("sheetHead")
-        # Kept, so a dialog can put a control at the header's right.
         self.head_row = head_row = QHBoxLayout(head)
         head_row.setContentsMargins(16, 12, 16, 12)
         words = QVBoxLayout()
@@ -875,10 +845,6 @@ class SheetDialog(QDialog):
         self.action_button.clicked.connect(self.accept)
         row.addWidget(self.action_button)
         root.addWidget(foot)
-        # Only once the button is inside the dialog: set while the footer had
-        # no parent, QDialog never heard of it and made the first auto-default
-        # button its default instead -- "Restore defaults", so Enter reset the
-        # sheet, or did nothing where that button is hidden.
         self.action_button.setDefault(True)
 
     def set_summary(self, text: str, bad: bool = False) -> None:

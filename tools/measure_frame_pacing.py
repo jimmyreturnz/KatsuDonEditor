@@ -31,10 +31,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication
 
-from ui import gui  # noqa: E402
-from ui.common import VBlankWaiter  # noqa: E402
+from ui import gui
+from ui.common import VBlankWaiter
 
 
 def option(name: str, default: float) -> float:
@@ -80,7 +80,6 @@ def main() -> None:
     window.toggle_playback()
     waiter.stop()
 
-    # The first second is load and warm-up, as measure_song_switch learned.
     start = paints[0][0] + 1_000_000_000
     vblanks = [v for v in vblanks if v > start]
     periods = [(b - a) / 1e6 for a, b in zip(vblanks, vblanks[1:])]

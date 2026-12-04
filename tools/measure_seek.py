@@ -29,9 +29,9 @@ import math
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PySide6.QtCore import QCoreApplication, QElapsedTimer, QTimer  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QElapsedTimer, QTimer
 
-from audio import audio_engine  # noqa: E402
+from audio import audio_engine
 
 
 def _make_test_wav(path: str, seconds: float = 30.0) -> None:
@@ -60,10 +60,7 @@ SECONDS = float(raw[1]) if len(raw) > 1 else 4.0
 
 app = QCoreApplication([])
 
-# Instrument the real methods on the class itself, before any engine exists,
-# so the production path -- TrackPlayer's own _Engine on its own QThread --
-# is exactly what gets timed rather than a stand-in.
-timings = []  # (label, wall_ms)
+timings = []
 _orig_open_sink = audio_engine._Engine._open_sink
 _orig_seek = audio_engine._Engine.seek
 
@@ -85,17 +82,9 @@ def _timed_seek(self, position_ms):
 audio_engine._Engine._open_sink = _timed_open_sink
 audio_engine._Engine.seek = _timed_seek
 
-# What actually reaches the device, not just the clock. _open_sink's own cost
-# says how long the restart takes; this says what it does to the waveform --
-# `sink.stop()` throws away whatever was already decided for the speaker
-# rather than fading it, and the new stream picks up at an unrelated sample
-# value, which is a textbook click cause independent of how fast the restart
-# itself is. Tapped at `_device.write()`, wrapped fresh every time
-# `_open_sink` builds a new device, since that IO object is replaced on every
-# seek and there is no earlier, stable hook to attach to.
-import array as _array  # noqa: E402
+import array as _array
 
-written = []  # (wall_ms, first_sample, last_sample, frame_count)
+written = []
 
 
 def _wrap_device_write(engine) -> None:
@@ -127,7 +116,7 @@ player.setSource(PATH)
 
 wall = QElapsedTimer()
 wall.start()
-positions = []  # (wall_ms, position_ms)
+positions = []
 QTimer(app, timeout=lambda: positions.append((wall.elapsed(), player.position())),
        interval=5).start()
 
@@ -170,12 +159,6 @@ if after:
     else:
         print("position never reads within 5ms of the seek target in the sampled window")
 
-# A gap here is what a stopped pump / a blocking sink restart looks like from
-# outside the audio thread: positionChanged should arrive every PUMP_INTERVAL_MS
-# (10ms) while playing, so any interval well past that around the seek is the
-# restart's cost leaking into what the window would have shown on screen --
-# and, if the sink itself sat stopped for it, into what came out of the
-# speakers.
 gaps = [(t, b_t - t) for (t, _p), (b_t, _bp) in zip(positions, positions[1:])]
 window = [(t - change_at, gap) for t, gap in gaps if -100 <= t - change_at <= 600]
 if window:
@@ -191,11 +174,6 @@ if stalls:
     print(f"position frozen for {total}ms total in that window; "
           f"longest single freeze {longest_stall[1]}ms at t={longest_stall[0] - change_at:+d}ms")
 
-# The splice itself: whatever was last written before the old sink was
-# stopped versus whatever the new sink's very first write starts with. Full
-# scale for 16-bit PCM is 32768, so this is the jump as a fraction of that --
-# which is what a click's loudness actually tracks, independent of how long
-# the restart around it took.
 print()
 before_seek = [w for w in written if w[0] < change_at]
 after_seek = [w for w in written if w[0] >= change_at]

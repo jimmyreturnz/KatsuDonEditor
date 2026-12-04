@@ -26,13 +26,10 @@ from dataclasses import dataclass, field
 from itertools import count
 from typing import Iterable, Iterator, Sequence
 
-# Bit 0 of the effects field. Bit 3 (value 8) omits the first barline, which
-# barline gimmicks set in bulk, so masking here rather than testing the whole
-# field is what keeps kiai detection correct.
 EFFECT_KIAI = 1
 EFFECT_OMIT_FIRST_BARLINE = 8
 
-DEFAULT_BEAT_LENGTH = 500.0  # 120 BPM, used only when a map has no timing at all
+DEFAULT_BEAT_LENGTH = 500.0
 
 _uid_counter = count(1)
 
@@ -61,7 +58,6 @@ class TimingPoint:
     uid: int = field(default_factory=_next_uid)
     source_line_index: int = -1
 
-    # -- derived -----------------------------------------------------------
 
     @property
     def uninherited(self) -> bool:
@@ -91,13 +87,10 @@ class TimingPoint:
         """Slider velocity multiplier. Uninherited points always read as 1.0x."""
         if self.uninherited:
             return 1.0
-        # `not < 0` rather than `>= 0`: a NaN green line is 1.0x in osu!, every
-        # comparison against NaN being false (LegacyBeatmapDecoder).
         if not self.beat_length < 0:
             return 1.0
         return -100.0 / self.beat_length
 
-    # -- mutation helpers --------------------------------------------------
 
     def set_kiai(self, enabled: bool) -> None:
         self.effects = (self.effects | EFFECT_KIAI) if enabled else (self.effects & ~EFFECT_KIAI)
@@ -129,7 +122,6 @@ class TimingPoint:
             effects=self.effects,
         )
 
-    # -- constructors ------------------------------------------------------
 
     @classmethod
     def default(cls) -> "TimingPoint":
@@ -192,7 +184,6 @@ class TimingPoint:
         )
 
 
-# -- parsing ---------------------------------------------------------------
 
 
 def _as_int(fields: Sequence[str], index: int, default: int) -> int:
@@ -201,7 +192,6 @@ def _as_int(fields: Sequence[str], index: int, default: int) -> int:
     text = fields[index].strip()
     if not text:
         return default
-    # Some editors write "4.0" where an int is expected.
     return int(float(text))
 
 
@@ -232,8 +222,6 @@ def parse_timing_line(text: str, source_line_index: int = -1) -> TimingPoint | N
             sample_set=_as_int(fields, 3, 0),
             sample_index=_as_int(fields, 4, 0),
             volume=_as_int(fields, 5, 100),
-            # A legacy two-field line is always uninherited: inherited points
-            # did not exist before the flag did.
             uninherited_flag=_as_int(fields, 6, 1),
             effects=_as_int(fields, 7, 0),
             source_line_index=source_line_index,
@@ -279,7 +267,6 @@ def serialize_timing_point(point: TimingPoint, ending: str = "\r\n") -> str:
     )) + ending
 
 
-# -- queries ---------------------------------------------------------------
 
 
 def sorted_by_time(points: Sequence[TimingPoint]) -> list[TimingPoint]:
@@ -400,7 +387,6 @@ def iter_barline_times(
             emitted += 1
 
 
-# -- validation ------------------------------------------------------------
 
 
 class TimingValidationError(ValueError):
@@ -440,12 +426,6 @@ def validate_timing_points(points: Sequence[TimingPoint]) -> None:
         raise TimingValidationError("A map with timing points needs at least one uninherited point")
 
 
-# osu!'s own [Difficulty] SliderMultiplier default, and nothing more: the
-# parser now reads the map's real value (`OsuDocument.slider_multiplier`), so
-# this is only the fallback for a file with no SliderMultiplier line at all.
-# It is not a stand-in for the real number -- the whole length<->duration
-# conversion scales linearly with it, so a map authored at 2.0 had every
-# drumroll end drawn at 1.4/2.0 of its true length while this was assumed.
 SLIDER_MULTIPLIER_ASSUMED = 1.4
 
 

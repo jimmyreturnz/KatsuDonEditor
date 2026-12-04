@@ -73,26 +73,13 @@ def osu_snap_ms(value: float) -> int:
     """
     return math.floor(value)
 
-# Kiai, behind everything else in a scrolling view. The same orange the
-# overview bar marks its sections with, at an alpha low enough to read the grid,
-# the notes and the SV curve straight through -- it says "this is a chorus" and
-# takes nothing away.
 KIAI_BAND_COLOR = QColor(255, 170, 0, 34)
 
-# Sentinel end for a kiai section the map never closes. `kiai_spans` needs a
-# duration to close the last one against and a view has none; anything past the
-# end of any real song does, since the span is clipped to the window anyway.
 KIAI_OPEN_END_MS = 1_000_000_000
 
-# Translucent grey for the Ctrl-precision line (see draw_ctrl_precision_line):
-# distinct from the opaque white playhead cursor and from the selection drag's
-# own tint, so a glance tells the three apart.
 CTRL_PRECISION_LINE_COLOR = QColor(190, 200, 215, 130)
-# Bright enough to read against the view's dark ground without competing
-# with the objects, which is what you are actually looking at.
 CURSOR_READOUT_COLOR = QColor(205, 214, 228, 190)
 
-# Every beat subdivision the editor offers; Alt+wheel steps along this list.
 SNAP_DIVISORS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 27, 32, 36, 48, 64)
 
 
@@ -102,19 +89,10 @@ def snap_time(timing_points: list[TimingPoint], time_ms: float, divisor: int) ->
     return timing.time + round((time_ms - timing.time) / snap_length) * snap_length
 
 
-# Where an object's *own* grid is looked for: coarsest first, so a note on a
-# beat reads as 1/1 rather than 1/16.
 OWN_DIVISORS = (1, 2, 3, 4, 6, 8, 12, 16)
 
-# How far a gridline may be from an object that is "on" it. osu! commits a
-# snapped position as a whole millisecond (`osu_snap_ms`), so an object written
-# on a gridline is always less than one millisecond from it.
 ON_GRID_TOLERANCE_MS = 1.0
 
-# Resnap's reach: one more millisecond than being on the grid at all, which is
-# the "a millisecond off" another editor's rounding leaves (osu! truncates, a
-# rounding editor puts half its notes one above). Anything farther away was put
-# there on purpose and is left alone.
 RESNAP_TOLERANCE_MS = 2.0 * ON_GRID_TOLERANCE_MS
 
 
@@ -174,8 +152,6 @@ def wheel_seek_time(
     snapped = snap_time(timing_points, current_time, divisor)
     if direction > 0:
         target = snapped + step
-        # A red line is a gridline of its own, and usually an off-grid one --
-        # a step that crossed it skipped the downbeat it was put there to mark.
         index = bisect_right(timing_points, current_time, key=lambda point: point.time)
         following = next(
             (point.time for point in timing_points[index:]
@@ -185,8 +161,6 @@ def wheel_seek_time(
         if following is not None and following < target:
             target = following
     elif snapped <= timing.time:
-        # On this section's red line: the step back belongs to the section
-        # before it, whose last gridline is not one of this section's.
         previous = active_uninherited_at(timing_points, timing.time - 1e-6)
         if previous is timing:
             target = snapped - step
@@ -203,39 +177,20 @@ def wheel_seek_time(
 class TimeAxisMixin:
     """Scroll, zoom, snap and hit-test against a centred time window."""
 
-    # Zoom limits. The SV editor allows a wider window than the chart views --
-    # an SV sweep is read across a whole section, a note pattern is not.
-    #
-    # The floor is 20ms because that is the scale gimmick work actually happens
-    # at: a barline note's restore lines sit +/-2ms from its gimmick line and a
-    # fake slider's restore is +1ms, so at the old 500ms floor the whole
-    # structure was a handful of pixels and could not be aimed at, let alone
-    # dragged. 20ms puts one millisecond at 5% of the view width.
     MIN_WINDOW_MS = 20.0
     MAX_WINDOW_MS = 60000.0
 
-    # One frame at 60Hz. Repainting more often than the screen updates is work
-    # thrown away, and set_time is driven by the playback clock.
     RENDER_THROTTLE_MS = 16.0
 
     ZOOM_IN_FACTOR = 0.86
     ZOOM_OUT_FACTOR = 1.16
 
-    # Whether the song is running, kept in step by MainWindow.toggle_playback.
-    # A class attribute so every view that mixes this in has one without each
-    # constructor having to remember; `TimelineGameplay` sets its own instance
-    # copy for the playhead it draws.
     is_playing = False
-    # True only while wheelEvent is emitting seek_requested -- see there.
     wheel_seek_in_progress = False
 
-    # Set by the gimmick editor to the base timing snapshot. Empty everywhere
-    # else, so the view snaps against the document it is showing.
     base_timing: list[TimingPoint] = []
     _snap_times: list[float] = []
 
-    # (start, end) of every kiai section, refreshed with the document. Drawn by
-    # `draw_kiai_bands`; empty until a host fills it in.
     kiai_bands: list[tuple[int, int]] = []
 
     def set_base_timing(self, points: list[TimingPoint]) -> None:
@@ -254,10 +209,6 @@ class TimeAxisMixin:
         """
         return self.base_timing or self.timing_points
 
-    # Cache for `snap_beat_points`, and the exact list it was derived from.
-    # The source is held by reference rather than by id() so a freed list's
-    # address cannot be reused by a different one and pass as a cache hit;
-    # the length is checked too, to catch an in-place append.
     _snap_beats: list[TimingPoint] = []
     _snap_beats_source: list[TimingPoint] | None = None
     _snap_beats_length: int = -1
@@ -283,7 +234,6 @@ class TimeAxisMixin:
             self._snap_beats_length = len(source)
         return self._snap_beats
 
-    # -- playhead ----------------------------------------------------------
 
     def set_time(self, time_ms: float, force: bool = False) -> None:
         """Follow the shared playhead, repainting at most once a frame.
@@ -307,23 +257,8 @@ class TimeAxisMixin:
             self.last_rendered_time = self.current_time
             self.update()
 
-    # Supplies the kiai bands instead of each view deriving its own -- see
-    # `MainWindow._cached`. Every band is the same list for every view, and
-    # `kiai_spans` sorts the whole point list to build it, so six views
-    # deriving it separately on every refresh was six sorts of a map that can
-    # carry tens of thousands of points. Same shape as `foreign_times_for` and
-    # the other `_for` hooks, and None everywhere it is not wired.
     kiai_bands_for = None
 
-    # Same shape, same reason, for the two lists every view rebuilds from the
-    # document on every refresh regardless of what it actually shows: the
-    # whole point list stable-sorted by time, and that list's uninherited
-    # (red-line) points alone. A gimmick placement refreshes every open view,
-    # and each one sorting the same tens-of-thousands-of-points list -- twice,
-    # since a chart view and an SV view both derive their own copy -- was
-    # measurable. `MainWindow._share_kiai_bands` wires both when a view is a
-    # gimmick or Editor-page view; None (compute locally) everywhere else,
-    # including a view under test with no host to share a cache with.
     sorted_points_for = None
     uninherited_points_for = None
 
@@ -424,13 +359,10 @@ class TimeAxisMixin:
         `wheelEvent` below.
         """
         if QApplication.keyboardModifiers() & Qt.ControlModifier:
-            # Nearest, not down: this one is not a beat position, it is the
-            # millisecond the pointer is over.
             return float(osu_round(time_ms))
         return max(0.0, float(osu_snap_ms(snap_time(
             self.snap_points, time_ms, divisor or self.snap_divisor))))
 
-    # -- pixels <-> time ---------------------------------------------------
 
     def time_for_x(self, x: float) -> float:
         start_time = self.current_time - self.window_ms / 2
@@ -440,7 +372,6 @@ class TimeAxisMixin:
         start_time = self.current_time - self.window_ms / 2
         return (time_ms - start_time) / self.window_ms * self.width()
 
-    # -- wheel -------------------------------------------------------------
 
     def _change_snap_from_wheel(self, delta: int) -> None:
         if not delta:
@@ -449,7 +380,6 @@ class TimeAxisMixin:
             current = SNAP_DIVISORS.index(self.snap_divisor)
         except ValueError:
             current = SNAP_DIVISORS.index(4)
-        # Wheel up moves toward finer snaps; wheel down toward coarser snaps.
         direction = 1 if delta > 0 else -1
         new_divisor = SNAP_DIVISORS[max(0, min(len(SNAP_DIVISORS) - 1, current + direction))]
         if new_divisor != self.snap_divisor:
@@ -460,15 +390,11 @@ class TimeAxisMixin:
     def wheelEvent(self, event) -> None:
         angle = event.angleDelta()
         pixel = event.pixelDelta()
-        # Windows/Qt can turn Alt+vertical-wheel into a horizontal delta.
         delta = angle.y() or angle.x() or pixel.y() or pixel.x()
         if delta == 0:
             event.accept()
             return
 
-        # The event's own modifiers combined with the global state: the global
-        # state alone can be stale, and for synthetic events the event's own
-        # modifiers may be the only place a key shows up.
         modifiers = event.modifiers() | QApplication.keyboardModifiers()
 
         if modifiers & Qt.AltModifier:
@@ -491,26 +417,11 @@ class TimeAxisMixin:
         steps = int(self.wheel_accumulator / threshold)
         if steps:
             self.wheel_accumulator -= steps * threshold
-            # A whole beat per notch while the song is running. Scrolling
-            # during playback is looking around, not placing anything, and at a
-            # fine snap a notch moves the view a few milliseconds -- so getting
-            # anywhere means spinning the wheel while the music keeps going,
-            # which is the opposite of following along. The snap divisor is
-            # what you edit on, so it governs again the moment playback stops.
-            # Shift is the same step, kept because it is the one that works
-            # while paused.
             divisor = 1 if (modifiers & Qt.ShiftModifier or self.is_playing) \
                 else self.snap_divisor
-            # One movement per wheelEvent that crosses the threshold, not one
-            # per multiple of it: a notched mouse can report a delta several
-            # times a single "line" in one event (Windows' lines-per-notch
-            # setting, a high-resolution wheel, ...), and looping abs(steps)
-            # times turned one physical click into several snaps.
             self.current_time = wheel_seek_time(
                 self.snap_points, self.current_time, -1 if steps > 0 else 1, divisor
             )
-            # Direct connections run the slot inside emit, so this tells
-            # MainWindow.seek_audio the seek came from the wheel.
             TimeAxisMixin.wheel_seek_in_progress = True
             try:
                 self.seek_requested.emit(self.current_time)
@@ -519,7 +430,6 @@ class TimeAxisMixin:
             self.update()
         event.accept()
 
-    # -- drag past the edge ------------------------------------------------
 
     def auto_scroll_step(self, mouse_x: float) -> bool:
         """Advance the view when a drag has run past its left or right edge.
@@ -540,18 +450,9 @@ class TimeAxisMixin:
         self.seek_requested.emit(self.current_time)
         return True
 
-    # -- right-click scrub on the page's timing bar -------------------------
 
-    # Set at construction (see MainWindow._add_editor_view and the gimmick/
-    # Fancy Arranger view setup) to the page's TimingOverviewBar. None for a
-    # bare view built without a page around it -- most tests -- so a press
-    # never mistakes "no bar wired up" for "not over the bar".
     timing_bar = None
 
-    # True from a right press caught on the timing bar (see
-    # _press_is_on_timing_bar) until the right button releases. Reassigned
-    # wholesale rather than mutated, so sharing this default across instances
-    # via the class is safe the same way `timing_bar = None` above is.
     _bar_scrubbing = False
 
     def _press_is_on_timing_bar(self, global_pos) -> bool:

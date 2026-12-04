@@ -40,12 +40,9 @@ class DifficultyState:
     preview_cache: dict = field(default_factory=dict)
 
     history: History = field(default_factory=History)
-    # Per-difficulty cursor, so switching back returns to where you were.
     playhead_ms: float = 0.0
     duration_hint: int = 1
 
-    # Export values are per-difficulty in the file format, even though the
-    # toolbar currently exposes them as one global pair.
     approach_rate: float = 10.0
     circle_size: float = 7.0
 
@@ -63,7 +60,6 @@ class DifficultyState:
             **kwargs,
         )
 
-    # -- queries -----------------------------------------------------------
 
     @property
     def version(self) -> str:

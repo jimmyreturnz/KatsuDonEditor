@@ -74,7 +74,6 @@ class DetectTests(unittest.TestCase):
         found = anchors([self.red, TimingPoint.inherited_at(990, 1.2), TimingPoint.inherited_at(1050, 1.4)],
                         [_note(t) for t in times], 1000, 2000)
         self.assertEqual([anchor.time for anchor in found], [1000.0, 1100.0])
-        # Two lines before one note: only the last is the note's.
         found = anchors([self.red, TimingPoint.inherited_at(1300, 1.2), TimingPoint.inherited_at(1900, 1.4)],
                         [_note(t) for t in times], 1000, 2000)
         self.assertEqual([anchor.time for anchor in found], [1300.0, 2000.0])
@@ -85,7 +84,7 @@ class ModelTests(unittest.TestCase):
         times = [1000.0, 1500.0, 2000.0, 2500.0]
         greens = _sweep("linear", 1.0, 2.5, times[:3], [10, 10, 10])
         red = TimingPoint.uninherited_at(0, 120)
-        second_red = TimingPoint.uninherited_at(2200, 120)  # resets SV: a new group
+        second_red = TimingPoint.uninherited_at(2200, 120)
         points = [red, *greens, second_red, TimingPoint.inherited_at(2490, 3.0)]
         model = build_model(points, [_note(t) for t in times], 0, 3000, ANTI)
         self.assertAlmostEqual(model.value_at(1250), 1.375, places=6, msg="inside the sweep: the curve")
@@ -94,8 +93,6 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(model.value_at(2600), 3.0)
 
     def test_notes_sharing_one_green_line_keep_its_value_and_their_gap_stays_flat(self):
-        # One line governs three notes: osu! scrolls all three at its value.
-        # Interpolating line to line sped the middle ones up (real maps: 7.7x).
         times = [1000.0, 1250.0, 1500.0, 2000.0]
         points = [TimingPoint.uninherited_at(0, 120), TimingPoint.inherited_at(990, 1.0),
                   TimingPoint.inherited_at(1990, 2.0)]

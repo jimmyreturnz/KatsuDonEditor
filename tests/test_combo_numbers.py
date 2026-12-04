@@ -30,7 +30,7 @@ class ComboStepTests(unittest.TestCase):
         self.assertEqual(chart_views.combo_step(40.0, 20.0), 1)
 
     def test_the_smallest_step_whose_labels_fit(self):
-        self.assertEqual(chart_views.combo_step(3.0, 20.0), 10)  # 5 x 3 = 15 < 20
+        self.assertEqual(chart_views.combo_step(3.0, 20.0), 10)
         self.assertEqual(chart_views.combo_step(4.0, 20.0), 5)
 
 

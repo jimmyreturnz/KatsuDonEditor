@@ -19,7 +19,6 @@ from model.hit_object import HitObject
 from osu_io.parser import parse_osu
 from tests.osu_fixtures import ALL_FIXTURES, write_fixture
 
-# (description, line)
 CASES = [
     ("don", "256,192,1000,1,0,0:0:0:0:"),
     ("big don", "256,192,1500,1,4,0:0:0:0:"),

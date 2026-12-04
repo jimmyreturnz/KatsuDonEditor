@@ -29,15 +29,13 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PySide6.QtCore import QTimer, QUrl  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import QTimer, QUrl
+from PySide6.QtWidgets import QApplication
 
-from audio import audio_engine  # noqa: E402
-from audio.audio_engine import SAMPLE_RATE, TrackPlayer, frame_for_ms  # noqa: E402
-from osu_io.parser import parse_osu  # noqa: E402
+from audio import audio_engine
+from audio.audio_engine import SAMPLE_RATE, TrackPlayer, frame_for_ms
+from osu_io.parser import parse_osu
 
-# gui.py's, without importing it: pulling in the window to read four filenames
-# would need a QApplication with a real platform plugin and half the editor.
 SAMPLES = {
     "normal": "taiko-normal-hitnormal.wav",
     "clap": "taiko-normal-hitclap.wav",
@@ -87,8 +85,6 @@ def main() -> None:
         keys.append(key)
         volumes.append(current)
 
-    # Default to the first note rather than the file's start: an intro with no
-    # notes in it proves nothing about note placement.
     if start_ms is None:
         start_ms = max(0.0, times[0] - 500.0) if times else 0.0
 
@@ -111,17 +107,6 @@ def main() -> None:
     player.setSource(QUrl.fromLocalFile(audio))
     player.setPlaybackRate(rate)
 
-    # Count what the mixer does by watching the shipped path, not by
-    # reimplementing it.
-    #
-    # Two things here were wrong in the first version and are worth keeping
-    # written down. Diffing `len(mixer._voices)` across a `mix` call
-    # *under*-counts, because a voice finishing in the same grain another
-    # starts cancels out; counting appends is exact. And "notes in the seconds
-    # played" is the wrong denominator, because the engine runs ahead of the
-    # play cursor by the sink buffer plus a grain -- so notes get voiced before
-    # they are heard, and the run ends with a few voiced that never reached the
-    # speaker. The denominator is the source the mixer was actually handed.
     mixer = player._engine._mixer
 
     class _CountingVoices(list):
@@ -150,19 +135,12 @@ def main() -> None:
         player.play()
 
     def finish() -> None:
-        # Every note whose source frame the mixer was handed at least once. A
-        # note covered by several grains (which at rate < 1 is every note,
-        # about 1/rate times) counts once here, so this is the number the
-        # dedupe has to reproduce.
         frames = [frame_for_ms(time_ms) for time_ms in times]
         offered = set()
         for low, high in covered:
             for index, frame in enumerate(frames):
                 if low <= frame < high:
                     offered.add(index)
-        # Song time, so it scales with the rate: 10s of playback at 0.25x is
-        # 2.5s of the chart, and comparing against 10s of chart would call a
-        # correct run a dropout.
         heard = frame_for_ms(start_ms + seconds * 1000.0 * rate)
         print(f"  grains     {len(covered)}, "
               f"{sum(h - l for l, h in covered) / SAMPLE_RATE:.1f}s of source")
@@ -177,8 +155,6 @@ def main() -> None:
         player.shutdown()
         app.quit()
 
-    # After the decode has had a moment: seeking into a track that has not been
-    # decoded that far yet lands on silence.
     QTimer.singleShot(1500, begin)
     QTimer.singleShot(int(1500 + seconds * 1000) + 500, finish)
     app.exec()

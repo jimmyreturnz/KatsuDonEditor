@@ -114,7 +114,6 @@ class RowAwareGrabTests(_Layer2, unittest.TestCase):
         self._place_pair()
         upper, _lower = self._rows()
         self.layer.set_tool("select")
-        # The shiny's column, the fake slider's row -- see above.
         self.layer.mousePressEvent(self._press(self.layer.x_for_time(self.shiny_at), upper))
         grabbed = set(self.layer._move_note_uids)
         self.layer.releaseMouse()
@@ -163,8 +162,6 @@ class LineOnlyDeleteTests(_Layer2, unittest.TestCase):
     def _place_one(self) -> int:
         self.window._place_gimmick("fake_slider", "regular", self.SNAP)
         self.layer.current_time = float(self.SNAP)
-        # A plain fake slider's drawn line is its own millisecond. The fixture
-        # map has fake sliders of its own, so pick ours rather than "the" one.
         heads = self.window._fake_slider_lines(self.document)[0]
         self.assertIn(self.slider_at, heads)
         return self.slider_at
@@ -187,7 +184,6 @@ class LineOnlyDeleteTests(_Layer2, unittest.TestCase):
         self.assertTrue(sliders)
         self.assertTrue(self._reds_at(head))
         _upper, lower = self._rows()
-        # The shiny row is empty here, so this is the line and not a circle.
         self._right_click(self.layer.x_for_time(head), lower)
         self.assertEqual(self._reds_at(head), [])
         self.assertEqual(len(self._sliders_at(self.slider_at)), sliders)
@@ -263,9 +259,6 @@ class RedLineDialogTests(_Layer2, unittest.TestCase):
         seen = []
         self.layer.timing_line_edit_requested.connect(seen.append)
         x = self.layer.x_for_time(at_ms)
-        # The window is already connected to both signals and opens the real,
-        # modal dialog on either -- see _StubTimingLineDialog. QInputDialog is
-        # the length editor's, and unpatched it hangs the run.
         _StubTimingLineDialog.accepted = False
         with patch.object(gui, "TimingLineDialog", _StubTimingLineDialog),                 patch.object(gui.QInputDialog, "getDouble", return_value=(0.0, False)):
             self.layer.mouseDoubleClickEvent(QMouseEvent(
@@ -412,8 +405,6 @@ class BigVariantTests(_Layer2, unittest.TestCase):
         self.assertFalse(self.layer.finisher)
 
     def _on_gimmick_page(self) -> None:
-        # The fixture opens the session without showing the page, and the
-        # keys go by which page is up.
         stack = patch.object(self.window.page_stack, "currentIndex", return_value=gui.PAGE_GIMMICK)
         stack.start()
         self.addCleanup(stack.stop)
@@ -480,7 +471,6 @@ class BigVariantTests(_Layer2, unittest.TestCase):
         ):
             ghosts = self._multi_ghosts()
         self.assertEqual(len(ghosts), 9, "0..16 step 2 is nine structures")
-        # Strictly increasing x: one per position, in run order.
         self.assertEqual([x for x, _ in ghosts], sorted(x for x, _ in ghosts))
 
     def test_the_multiple_tool_ghost_previews_the_big_size(self) -> None:
@@ -591,8 +581,6 @@ class EditorRollCapTests(unittest.TestCase):
         view = self._view(length)
         calls = []
         original = gui.TimelineGameplay._draw_skinned_roll_body
-        # `1`, not the arguments: they include the live QPainter, and keeping a
-        # reference to it past the paint event aborts the process.
         gui.TimelineGameplay._draw_skinned_roll_body = (
             lambda self, *a: calls.append(1) or False
         )

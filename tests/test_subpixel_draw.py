@@ -35,8 +35,6 @@ def _centroid(x: float) -> float:
 
 class SubpixelDrawTests(unittest.TestCase):
     def test_a_quarter_pixel_step_moves_the_sprite_a_quarter_pixel(self) -> None:
-        # Within 0.06px: the blend is 8-bit, so a quarter step lands at 0.20.
-        # Snapped, as before, every step under half a pixel was 0.
         base = _centroid(10.0)
         for step in (0.25, 0.5, 0.75, 1.0):
             self.assertAlmostEqual(_centroid(10.0 + step) - base, step, delta=0.06)

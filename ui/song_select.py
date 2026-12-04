@@ -112,10 +112,6 @@ from ui.gameplay_view import GameplayViewerView
 SCAN_SLICE_SECONDS = 0.008
 
 
-# The song select's Continue row: cards shown, paths remembered. Four cards of
-# one size (owner, 2026-10-08), filled from a longer memory: a chart deleted or
-# moved since is skipped, and with only four kept the row came up a card short
-# until four more were opened (owner, 2026-10-09: "up to 4 continue cards").
 RECENT_CHARTS_SHOWN = 4
 
 
@@ -128,15 +124,9 @@ SONG_SELECT_PREVIEW_MIN_PERCENT = 50
 SONG_SELECT_PREVIEW_MAX_PERCENT = 75
 
 
-# Its hit target, in playfield units from the left: osu!'s is 256, which
-# leaves the input drum's width empty in a view that draws no drum. 120 still
-# clears a finisher's radius (73) with room for the target's rim.
 SONG_SELECT_HIT_X_UNITS = 120.0
 
 
-# osu!'s star-rating colours (OsuColour.STAR_DIFFICULTY_SPECTRUM, as osu!-web
-# draws them): the list dots and the difficulty pills both read these, so a
-# set's spread shows before it is opened.
 STAR_SPECTRUM = (
     (0.1, "#4290fb"), (1.25, "#4fc0ff"), (2.0, "#4fffd5"), (2.5, "#7cff4f"),
     (3.3, "#f6f05c"), (4.2, "#ff8068"), (4.9, "#ff4e6f"), (5.8, "#c645b8"),
@@ -194,9 +184,6 @@ def format_length(ms: int) -> str:
 
 
 def format_bpm(low: float, high: float, common: float | None = None) -> str:
-    # A gimmick's beat length can be subnormal (EGTS 2022's
-    # `1.14514535393084E-319`), and 60000 over that is inf: round() raised,
-    # and the song's difficulty list stopped filling at its first chart.
     def text(bpm: float) -> str:
         return str(round(bpm)) if math.isfinite(bpm) else "∞"
 
@@ -204,8 +191,6 @@ def format_bpm(low: float, high: float, common: float | None = None) -> str:
         return "–"
     if text(low) == text(high):
         return text(high)
-    # A range says which tempo it mostly is, as lazer's "a-b (mostly c)" and
-    # the density view do: aleph-0 is "125–400 (250)" (owner, 2026-10-09).
     if common:
         return f"{text(low)}–{text(high)} ({text(common)})"
     return f"{text(low)}–{text(high)}"
@@ -247,8 +232,6 @@ class BackgroundJobs(QObject):
 
     def __init__(self, parent: QObject | None = None, executor=None) -> None:
         super().__init__(parent)
-        # Any concurrent.futures executor: the Rate Changer hands it a process
-        # pool, because its work holds the GIL and a thread would not help.
         self._pool = executor or ThreadPoolExecutor(max_workers=2, thread_name_prefix="song-select")
         self._pending: set = set()
         self._done.connect(self._deliver)
@@ -257,7 +240,7 @@ class BackgroundJobs(QObject):
         try:
             future = self._pool.submit(work)
         except RuntimeError:
-            return  # shut down with the window: a late selection has nobody to show it to
+            return
         self._pending.add(future)
         future.add_done_callback(lambda done: self._emit(done, deliver, failed))
 
@@ -265,7 +248,7 @@ class BackgroundJobs(QObject):
         try:
             self._done.emit((future, deliver, failed))
         except RuntimeError:
-            pass  # the window, and this object with it, is already gone
+            pass
 
     def _deliver(self, payload) -> None:
         future, deliver, failed = payload
@@ -275,7 +258,7 @@ class BackgroundJobs(QObject):
         if future.exception() is not None:
             if failed is not None:
                 failed(future.exception())
-            return  # otherwise an unreadable file keeps what was shown, as before
+            return
         deliver(future.result())
 
     def drain(self) -> None:
@@ -288,9 +271,6 @@ class BackgroundJobs(QObject):
         self._pool.shutdown(wait=False, cancel_futures=True)
 
 
-# The song and difficulty rows carry what they paint under this role; their
-# display text stays the plain label, which is what search, tests and screen
-# readers see.
 ROW_ROLE = Qt.UserRole + 1
 
 
@@ -300,9 +280,6 @@ ROW_INK, ROW_INK_2, ROW_INK_3 = "#e8edf3", "#aeb8c5", "#7d8794"
 ROW_HOVER, ROW_PINK_ON = "#2a3341", "#ff66aa"
 
 
-# The detail pane keeps room for DIFFICULTY_RESERVED_SLOTS difficulties when
-# it can (owner, 2026-10-08), the banner having the rest up to 16:9; a window
-# too short for both gives the list up to its floor of DIFFICULTY_SLOTS.
 DIFFICULTY_SLOTS, DIFFICULTY_ROW_HEIGHT = 2, 48
 
 
@@ -323,30 +300,21 @@ class ResizeHook(QObject):
         return False
 
 
-# The song preview: how long the selection has to rest before it starts (so
-# holding an arrow down does not open every song on the way), and its fade in.
 PREVIEW_SETTLE_MS = 250
 
 
 PREVIEW_FADE_MS = 400
 
 
-# The chart preview's notes fading out of the song left and into the next
-# (owner, 2026-10-09). Out is shorter than the settle, so it is gone before
-# the next chart is read; in is the mockup's entering 250ms.
 CHART_FADE_OUT_MS = 150
 
 
 CHART_FADE_IN_MS = 250
 
 
-# The song list's difficulty dots, one per chart in its star colour.
 SONG_DOT_RADIUS, SONG_DOT_PITCH = 5.0, 14
 
 
-# A pack lists dozens of charts, and a dot each pushed the title off its own
-# row. Past this many, or past the share of the row they may take, the rest
-# are a "+n" (owner, 2026-10-08).
 SONG_DOTS_MAX = 20
 
 
@@ -358,7 +326,6 @@ def song_dots_shown(count: int, row_width: float) -> tuple[int, int]:
     room = min(SONG_DOTS_MAX, int(row_width * SONG_DOTS_SHARE // SONG_DOT_PITCH))
     if count <= room:
         return count, 0
-    # One slot (and a bit) gives way to the "+n" itself.
     shown = max(0, room - 2)
     return shown, count - shown
 
@@ -413,7 +380,6 @@ class SongRowDelegate(QStyledItemDelegate):
     """A song: bold title over "artist · mapped by X", a dot per difficulty in
     its star colour. A group header: small caps in the accent pink."""
 
-    # Set by the page: rows rising in after a search (RowEntrance).
     entrance = None
 
     def sizeHint(self, option, index):
@@ -427,7 +393,7 @@ class SongRowDelegate(QStyledItemDelegate):
         row = index.data(ROW_ROLE)
         font = QFont(option.font)
         _enter_row(painter, option, self.entrance)
-        if row is None:  # a group header
+        if row is None:
             font.setBold(True)
             font.setPointSizeF(font.pointSizeF() * 0.8)
             font.setCapitalization(QFont.AllUppercase)
@@ -467,8 +433,6 @@ class SongRowDelegate(QStyledItemDelegate):
                 painter.setPen(QPen(QColor(STAR_UNRATED), 1.5))
                 painter.setBrush(Qt.NoBrush)
             else:
-                # A faint rim: osu!'s colours run to black past 9 stars, which
-                # on this navy is no dot at all.
                 painter.setPen(QPen(QColor(255, 255, 255, 46), 1))
                 painter.setBrush(star_colour(value))
             painter.drawEllipse(QPointF(x + SONG_DOT_PITCH / 2, y), SONG_DOT_RADIUS, SONG_DOT_RADIUS)
@@ -480,8 +444,6 @@ class DifficultyRowDelegate(QStyledItemDelegate):
     """A difficulty: star pill and name, "mapped by X" under it, notes,
     length and BPM on the right in tabular figures."""
 
-    # Set by the page: a new song's rows arriving one by one, their note
-    # counts rolling up as they come (RowEntrance).
     entrance = None
 
     def sizeHint(self, option, index):
@@ -504,8 +466,6 @@ class DifficultyRowDelegate(QStyledItemDelegate):
         if notes and self.entrance is not None:
             shown = round(notes * out_cubic(self.entrance.progress(index.row()) * 1.5))
             if shown != notes:
-                # Measured against the final count below, so the column does
-                # not shift as the digits roll.
                 stats = (tr("MainWindow", "{n} notes").format(n=shown), stats[1])
         stats_width = max(stats_metrics.horizontalAdvance(line) for line in final_stats) if any(final_stats) else 0
         painter.setFont(stats_font)
@@ -519,8 +479,6 @@ class DifficultyRowDelegate(QStyledItemDelegate):
         pill_font.setPointSizeF(pill_font.pointSizeF() * 0.82)
         pill_text = f"★ {stars:.2f}" if stars is not None else "★ –"
         pill_metrics = QFontMetrics(pill_font)
-        # Centred: the row's second line was the mapper, which the song row
-        # above already names (owner, 2026-10-12).
         pill_height = pill_metrics.height() + 4
         pill = QRectF(inner.left(), inner.center().y() - pill_height / 2,
                       max(52, pill_metrics.horizontalAdvance(pill_text) + 16), pill_height)
@@ -565,15 +523,9 @@ class SongBanner(QWidget):
     BEAT_REST = 0.15
     KIAI_LIFT = 0.06
     MIN_HEIGHT = 150
-    # The strip the band takes at the foot, which is also the height that
-    # takes the pointer: a track you have to land a 6px line on is not one
-    # anybody uses.
     BAND_HEIGHT = 30
     TRACK_REST, TRACK_HOVER = 6.0, 10.0
     HEAD_RADIUS = 8.0
-    # The playhead flies to a new song's preview point rather than jumping:
-    # back to the start of the track first, then out to the preview point
-    # (owner, 2026-10-09), REWIND_SHARE of the flight on the way back.
     GLIDE_MS = 320
     REWIND_GLIDE_MS = 560
     REWIND_SHARE = 0.4
@@ -584,10 +536,7 @@ class SongBanner(QWidget):
     def __init__(self, parent=None, show_band: bool = True) -> None:
         super().__init__(parent)
         self._seeking = False
-        # False is the art and the words only, for a page that plays nothing
-        # (the Rate Changer's header, owner 2026-10-23).
         self.show_band = show_band
-        # The height the difficulty slots leave; see DIFFICULTY_SLOTS.
         self.setMinimumHeight(self.MIN_HEIGHT)
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
         self.setMouseTracking(True)
@@ -620,7 +569,6 @@ class SongBanner(QWidget):
         self._glide_from = 0.0
         self._glide_t = 1.0
         self._glide_rewinds = False
-        # Linear: each leg of the flight eases itself (_shown_fraction).
         self.glide_animation = QVariantAnimation(self)
         self.glide_animation.setDuration(self.GLIDE_MS)
         self.glide_animation.setStartValue(0.0)
@@ -659,7 +607,6 @@ class SongBanner(QWidget):
             return 1.0
         index = max(0, bisect_right(self._tempo_times, time_ms) - 1)
         start, beat = self._tempo[index]
-        # Past 300 BPM a flash per beat is a flicker, not a pulse.
         while beat < 200:
             beat *= 2
         return ((time_ms - start) % beat) / beat
@@ -685,8 +632,6 @@ class SongBanner(QWidget):
     def set_duration(self, duration_ms: float) -> None:
         """The song's length, which the track's width stands for."""
         duration_ms = max(0.0, float(duration_ms))
-        # A flight already under way reads the new length live, so it is left
-        # to finish: restarted, a new song's rewind would be cut short.
         if (self._duration_ms > 0 and abs(duration_ms - self._duration_ms) > self._duration_ms * 0.005
                 and self.glide_animation.state() != QVariantAnimation.Running):
             self.glide()
@@ -727,8 +672,6 @@ class SongBanner(QWidget):
         if not self._glide_rewinds:
             return self._glide_from + (target - self._glide_from) * out_cubic(t)
         if t < self.REWIND_SHARE:
-            # In and out on the way back, so it settles at the start before
-            # setting off again rather than bouncing off it.
             back = t / self.REWIND_SHARE
             eased = 4 * back ** 3 if back < 0.5 else 1 - (-2 * back + 2) ** 3 / 2
             return self._glide_from * (1.0 - eased)
@@ -771,10 +714,9 @@ class SongBanner(QWidget):
         self._sync_beat()
 
     def hideEvent(self, event) -> None:
-        self.beat.stop()  # nothing to keep time for on a page nobody is looking at
+        self.beat.stop()
         super().hideEvent(event)
 
-    # -- the seek band ------------------------------------------------------
 
     def _band_font(self) -> QFont:
         font = tabular(self.font())
@@ -796,8 +738,6 @@ class SongBanner(QWidget):
         return self.show_band and position.y() >= self.height() - self.BAND_HEIGHT
 
     def _seek_to(self, position) -> None:
-        # The track is read here, per event, so a pane the splitter has
-        # widened or narrowed maps the same 0-100% across whatever it is now.
         track = self.track_rect()
         self.seek_fraction.emit(min(1.0, max(0.0, (position.x() - track.left()) / track.width())))
 
@@ -816,7 +756,7 @@ class SongBanner(QWidget):
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.LeftButton and self._in_seek_band(event.position()):
             self._seeking = True
-            self.glide_animation.stop()  # dragged, the head is under the pointer
+            self.glide_animation.stop()
             self._seek_to(event.position())
             event.accept()
             return
@@ -883,9 +823,6 @@ class SongBanner(QWidget):
         phase = self._beat_phase
         beat = max(0.0, 1.0 - phase / 0.6) if pulsing else 0.0
         if beat > 0.0 and any(start <= self._now < end for start, end in self._kiai):
-            # The kiai lifts the art on the beat, additively: lighting it, not
-            # laying a film over it. KIAI_LIFT, not the preview's 0.15 -- over
-            # a whole background that read too bright (owner, 2026-10-09).
             painter.setCompositionMode(QPainter.CompositionMode_Plus)
             painter.fillRect(rect, QColor(255, 255, 255, round(255 * self.KIAI_LIFT * beat)))
             painter.setCompositionMode(QPainter.CompositionMode_SourceOver)
@@ -908,8 +845,6 @@ class SongBanner(QWidget):
             painter.setOpacity(self._text_in)
             painter.translate(0, self.TEXT_RISE_PX * (1.0 - self._text_in))
         painter.setFont(sub_font)
-        # White in every theme: the wash under it is a fixed near-black, and
-        # NSO's ink once drew the title navy on it (owner, 2026-10-12).
         painter.setPen(QColor("#d5dce5"))
         painter.drawText(text, Qt.AlignLeft | Qt.AlignBottom,
                          QFontMetrics(sub_font).elidedText(self.subtitle, Qt.ElideRight, int(text.width())))
@@ -954,9 +889,6 @@ class SongBanner(QWidget):
         for start, end in self._kiai:
             if start < self._duration_ms:
                 painter.fillRect(QRectF(x_of(start), track.top(), x_of(end) - x_of(start), track.height()), kiai)
-        # No fill for the part already played: a gradient trailing behind the
-        # head covered the kiai marks it ran over (owner, 2026-10-09). The
-        # head alone says where the song is, and its pop and glow keep time.
         head_x = track.left() + track.width() * self._shown_fraction()
         painter.restore()
 
@@ -989,8 +921,6 @@ class SongBanner(QWidget):
 
         centre = QPointF(head_x, centre_y)
         head = self.HEAD_RADIUS
-        # No ring shed on the beat: spreading over the track it hid the kiai
-        # marks under it (owner, 2026-10-09). The pop and the glow keep time.
         glow_radius = head + 6 + 10 * beat
         glow = QRadialGradient(centre, glow_radius)
         halo = QColor(focus)
@@ -1011,9 +941,7 @@ class ContinueCard(QFrame):
     dim. "Opened N min ago" went on 2026-10-07 (owner's call): the order of
     the cards already says which was most recent."""
 
-    # How much of the chart's art shows through. Enough to tell two cards
-    # apart at a glance, not so much that it competes with the title.
-    ART_OPACITY = 0.12  # 0.16 until 2026-10-08: the owner wanted it fainter
+    ART_OPACITY = 0.12
 
     clicked = Signal(str)
 
@@ -1025,23 +953,17 @@ class ContinueCard(QFrame):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 5, 10, 5)
         layout.setSpacing(0)
-        # The words at the foot, as on the banner: the card is as tall as its
-        # art's 16:9 now, and the art is what fills the top of it.
         layout.addStretch(1)
         self.title = QLabel()
         self.title.setStyleSheet(f"font-weight: 700; color: {ROW_INK};")
         self.version = QLabel()
         self.version.setStyleSheet(f"color: {ACCENT_PINK};")
         for label in (self.title, self.version):
-            # Ignored: the card's width is a share of the row, not its text's.
             label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
             layout.addWidget(label)
         self.art: QPixmap | None = None
         self._cover: tuple[tuple, QPixmap] | None = None
         self._texts = ("", "")
-        # Hovered, the art slowly comes forward: zooms a little, brightens,
-        # and the rim lights (mockup, 2026-10-09). The card stays where the
-        # layout put it -- a lift would fight the layout for its position.
         self._lift = 0.0
         self.lift = QVariantAnimation(self)
         self.lift.setEasingCurve(QEasingCurve.OutCubic)
@@ -1080,35 +1002,29 @@ class ContinueCard(QFrame):
     def _elide(self) -> None:
         room = max(0, self.contentsRect().width() - 20)
         for label, text in zip((self.title, self.version), self._texts):
-            # The title is bold by stylesheet, which font() does not report.
             font = QFont(label.font())
             font.setBold(label is self.title)
             label.setText(QFontMetrics(font).elidedText(text, Qt.ElideRight, room))
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        # 16:9 of its width, a background's own shape (owner, 2026-10-08),
-        # and never too short for its two lines. Height follows width only,
-        # so this settles in one pass.
         height = max(self.layout().minimumSize().height(), round(self.width() * 9 / 16))
         if height != self.height():
             self.setFixedHeight(height)
         self._elide()
 
     def paintEvent(self, event) -> None:
-        super().paintEvent(event)  # the sheet's fill and rim
+        super().paintEvent(event)
         if self.art is None:
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
-        # Inside the 1px rim, on the same 6px corners, cropped to fill.
         inner = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         clip = QPainterPath()
         clip.addRoundedRect(inner, 5, 5)
         painter.setClipPath(clip)
         painter.setOpacity(self.ART_OPACITY + 0.14 * self._lift)
-        # Scaled once per size, not per paint: the hover redraws it every frame.
         key = (self.art.cacheKey(), inner.size().toSize().width(), inner.size().toSize().height())
         if self._cover is None or self._cover[0] != key:
             self._cover = (key, self.art.scaled(
@@ -1150,8 +1066,6 @@ class LibraryKeys(QObject):
         if key == Qt.Key_F5:
             c.reload_current_song()
             return True
-        # Space pauses and resumes the preview, as in a music player -- except
-        # mid-query, where it is a space in what is being searched for.
         if key == Qt.Key_Space and not event.modifiers() and not (
             watched is c.library_search and c.library_search.text()
         ):
@@ -1202,30 +1116,17 @@ class LibraryPageController:
 
     def __init__(self, window: "MainWindow") -> None:
         self.window = window
-        # {song folder: [TaikoDifficulty, ...]} for every mode=1 chart found
-        # under the configured osu! Songs folder. Filled by the sliced scan
-        # (scan_step), persisted between runs in library_cache.
         self.library_songs: dict[Path, list] = {}
         self.library_cache: dict[str, list] = {}
         self._scan_songs: dict[Path, list] = {}
         self.listed_paths: set[Path] = set()
-        # osu!stable's own star ratings, {(folder, file): DbBeatmap}; None when
-        # there is no readable osu!.db beside the Songs folder.
         self.star_ratings: dict | None = None
-        # The song preview. A QMediaPlayer rather than TrackPlayer: it streams,
-        # so a preview starts at once instead of after decoding the whole
-        # track, and nothing here needs the editor's sample-accurate clock.
-        # Made on first use -- most windows (every test's) never preview.
         self.preview_player: QMediaPlayer | None = None
         self._preview_audio: Path | None = None
         self._preview_ms = -1
         self._preview_pending: tuple[Path, int] | None = None
-        # One start somewhere other than the preview point: the editor's
-        # playhead, handed over on the way back to the song list.
         self._resume_ms: int | None = None
         self._preview_loading = False
-        # The player's Next/Previous walk: every song once, shuffled the first
-        # time it is wanted and then kept, so Previous retraces Next.
         self._song_order: list[Path] | None = None
         self.preview_timer = QTimer(window)
         self.preview_timer.setSingleShot(True)
@@ -1237,13 +1138,8 @@ class LibraryPageController:
         self.scan_timer = QTimer(window)
         self.scan_timer.setInterval(0)
         self.scan_timer.timeout.connect(self.scan_step)
-        # Hashing and image decoding, off the GUI thread (BackgroundJobs).
         self.jobs = BackgroundJobs(window)
-        # Each audio file's real length once the player has opened it: the
-        # seek band stands for the song, and a chart's length stops at its
-        # last note.
         self._audio_durations: dict[Path, float] = {}
-        # Each difficulty's most common BPM, once read (_show_common_bpm).
         self._common_bpm: dict[Path, float | None] = {}
 
     def build_page(self) -> QWidget:
@@ -1259,9 +1155,6 @@ class LibraryPageController:
         layout.setContentsMargins(12, 10, 12, 6)
         layout.setSpacing(8)
 
-        # Scrolls sideways in a narrow window (scroll_row): it was 826px, and
-        # beside the song list that held the window wider than half a screen.
-        # Named as the column it heads, so it is drawn like one.
         top_row = QWidget()
         top_row.setObjectName("libraryColumn")
         top = QHBoxLayout(top_row)
@@ -1276,8 +1169,6 @@ class LibraryPageController:
         self.library_search.setMinimumWidth(240)
         self.library_search.textChanged.connect(lambda _text: self.rebuild_song_list_entering())
 
-        # The combos are the model the pills drive: everything that reads the
-        # grouping or the sort (and the tests) reads them.
         self.library_group_combo = QComboBox(page)
         self.library_group_combo.addItem(tr("MainWindow", "Nothing"), "none")
         self.library_group_combo.addItem(tr("MainWindow", "Mapper"), "mapper")
@@ -1318,10 +1209,6 @@ class LibraryPageController:
         self.original_metadata_check.toggled.connect(self.original_metadata_toggled)
         top.addWidget(segmented([self.original_metadata_check]))
 
-        # osu!'s player: previous, play/pause, next -- no stop since
-        # 2026-10-09 (owner: unnecessary for now). In the top row with
-        # the other pills, where it is found at a glance -- under the banner it
-        # read as part of the selected song's details. Space toggles it too.
         self.player_buttons = {}
         for key, glyph, tip, slot in (
             ("previous", "◀◀", tr("MainWindow", "Previous song"), lambda: self.step_song(-1)),
@@ -1330,29 +1217,17 @@ class LibraryPageController:
         ):
             button = QPushButton(glyph)
             button.setToolTip(tip)
-            # Not focusable, so Space reaches the song list's toggle instead
-            # of re-clicking whichever transport button was pressed last.
             button.setFocusPolicy(Qt.NoFocus)
-            # A glyph, not a word: the window's 16px side padding made the four
-            # of them as wide as the search box could spare.
             button.setStyleSheet("padding-left: 8px; padding-right: 8px;")
             button.clicked.connect(lambda _checked=False, slot=slot: slot())
             self.player_buttons[key] = button
         equalize_button_widths(self.player_buttons.values())
         top.addWidget(segmented(list(self.player_buttons.values())))
-        # Play is drawn rather than typed, so it can morph into pause and
-        # back (PlayPauseGlyph). Its "▶" stays, invisible: a button's height
-        # comes from its label, and emptied it came out shorter than the
-        # buttons beside it (owner, 2026-10-09).
         play = self.player_buttons["play"]
         play.setAccessibleName(play.toolTip())
         play.setStyleSheet("color: transparent;")
         self.play_glyph = PlayPauseGlyph(play, ROW_INK_2, ROW_INK)
 
-        # The folder button changes the folder; the reloads have their own
-        # button beside it (owner, 2026-10-17) rather than hiding in its menu.
-        # Quick Scan is incremental and Rescan throws the index away -- see
-        # `rescan` for why both exist.
         self.library_folder_label = QToolButton()
         self.library_folder_label.setObjectName("folderMenu")
         self.library_folder_label.setToolButtonStyle(Qt.ToolButtonTextOnly)
@@ -1381,10 +1256,6 @@ class LibraryPageController:
         top.addWidget(self.library_folder_label)
         top.addWidget(self.reload_button)
 
-        # Two columns (owner, 2026-10-08): the search, Continue and the song
-        # list share one width on the left, so the list is exactly as wide as
-        # the box that filters it; the pills head the right, and the detail
-        # pane rises to sit right under them.
         left = QWidget()
         left.setObjectName("libraryColumn")
         left_layout = QVBoxLayout(left)
@@ -1398,7 +1269,6 @@ class LibraryPageController:
         right_layout.setSpacing(8)
         right_layout.addWidget(scroll_row(top_row))
 
-        # Continue: the last charts opened here, one click from reopening.
         self.continue_row = QWidget()
         self.continue_row.setObjectName("continueRow")
         continue_layout = QHBoxLayout(self.continue_row)
@@ -1407,13 +1277,9 @@ class LibraryPageController:
         continue_caption = QLabel(tr("MainWindow", "Continue"))
         continue_caption.setStyleSheet(f"color: {ROW_INK_3}; font-size: 11px; font-weight: 600;")
         continue_layout.addWidget(continue_caption)
-        # A fixed set of cards, refilled rather than rebuilt: see
-        # OrphanedLayoutItemTests for what churning a layout's items costs here.
         self.continue_cards = [ContinueCard() for _ in range(RECENT_CHARTS_SHOWN)]
         for card in self.continue_cards:
             card.clicked.connect(self.show_recent)
-            # One size each, the column's width shared out, and the same size
-            # with fewer recent charts than cards: a hidden card keeps its slot.
             policy = card.sizePolicy()
             policy.setHorizontalPolicy(QSizePolicy.Ignored)
             policy.setRetainSizeWhenHidden(True)
@@ -1427,21 +1293,17 @@ class LibraryPageController:
         self.song_list = QListWidget()
         song_rows = SongRowDelegate(self.song_list)
         self.song_list.setItemDelegate(song_rows)
-        # Rows rising in after a search, a selection gliding between rows.
         self.song_entrance = song_rows.entrance = RowEntrance(self.song_list)
         glide_selection(self.song_list, (2, 1, 2, 1))
         self.scan_shimmer = ScanShimmer(self.song_list)
         self.song_list.setMouseTracking(True)
         self.song_list.setUniformItemSizes(False)
-        # Rows elide rather than scroll sideways; the delegate paints to width.
         self.song_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.song_scroller = SmoothScroller(self.song_list)
-        # The select sounds, and what they last sounded for.
         self._ui_players: dict[Path, QMediaPlayer] = {}
         self._sounded_song: Path | None = None
         self._sounded_difficulty: Path | None = None
         self._quiet_difficulty = False
-        # The banner's beat: red lines per difficulty file, read once each.
         self._tempo_cache: dict[Path, list[tuple[float, float]]] = {}
         self._beat_audio: Path | None = None
         self._beat_anchor_ms = 0.0
@@ -1458,23 +1320,14 @@ class LibraryPageController:
         detail_layout.setContentsMargins(0, 0, 0, 0)
         detail_layout.setSpacing(0)
         self.song_banner = SongBanner()
-        # Far the larger stretch: the banner takes the height first, up to
-        # 16:9 of its width (SongBanner.resizeEvent), and the difficulty list
-        # has what is left past that.
         detail_layout.addWidget(self.song_banner, 100)
-        # The selected difficulty, scrolling as it does in game -- SV, BPM and
-        # SliderMultiplier, the editor's own preview -- at a share of its
-        # usual height (owner's call, 2026-10-07: 67% by default, 50-75%).
-        # It follows this page's song, not the editor's.
         self.chart_preview = GameplayViewerView()
         self.chart_preview.follows_view_opacity = False
         self.chart_preview.plain_stage = True
         self.chart_preview.hit_x_units = SONG_SELECT_HIT_X_UNITS
-        # Shown with the first chart it has to show, like the difficulties:
-        # before a song is picked it was an empty black band.
         self.chart_preview.hide()
         self.chart_preview.setAttribute(Qt.WA_OpaquePaintEvent, True)
-        self.chart_preview.setFocusPolicy(Qt.NoFocus)  # the arrows are the lists'
+        self.chart_preview.setFocusPolicy(Qt.NoFocus)
         self.chart_preview.setMinimumHeight(0)
         self._set_skin_key, self._set_skin = None, None
         if getattr(self.window, "skin", None) is not None:
@@ -1489,20 +1342,12 @@ class LibraryPageController:
         self._chart_documents: dict[Path, object] = {}
         self._chart_pending: Path | None = None
         self._chart_shown: Path | None = None
-        # After the same settle as the audio: arrowing down a list of
-        # difficulties parses none of the ones passed on the way.
         self.chart_timer = QTimer(self.window)
         self.chart_timer.setSingleShot(True)
         self.chart_timer.setInterval(PREVIEW_SETTLE_MS)
         self.chart_timer.timeout.connect(self._load_chart_preview)
-        # A frame for the preview, only while this page shows it. Precise and
-        # 4ms, like the editor's render timer: a coarse 16ms timer held it to
-        # 62.5 frames a second against the editor's 120 (owner: "a bit laggy").
-        # At 4 it once painted 250 times a second; the tick now gates on the
-        # display's refresh instead, so the poll rate no longer sets the paints.
         self.chart_frame = QTimer(self.window)
         self.chart_frame.setTimerType(Qt.PreciseTimer)
-        # Polled at 4ms; _tick_chart_preview paints once per display refresh.
         self.chart_frame.setInterval(4)
         self._chart_frame_clock = QElapsedTimer()
         self._chart_frame_clock.start()
@@ -1519,14 +1364,9 @@ class LibraryPageController:
         self.difficulty_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.difficulty_list.itemActivated.connect(lambda _item: self.open_selected_difficulty())
         self.difficulty_list.currentItemChanged.connect(lambda *_: self.difficulty_changed())
-        # Eased like the song list: every vertical scroll in the program is.
         self.difficulty_scroller = SmoothScroller(self.difficulty_list)
-        # Whatever the 16:9 banner leaves, and never fewer than
-        # DIFFICULTY_SLOTS rows: a bigger set scrolls.
         self.difficulty_list.setMinimumHeight(DIFFICULTY_SLOTS * DIFFICULTY_ROW_HEIGHT + 14)
         detail_layout.addWidget(self.difficulty_list, 1)
-        # The selected row's rim is alive in the list that has the keys:
-        # one rect repainted per frame, only while the list is on screen.
         for rows in (self.song_list, self.difficulty_list):
             tick_while_shown(rows, lambda rows=rows: self._repaint_selected_row(rows))
         actions = QFrame()
@@ -1545,8 +1385,6 @@ class LibraryPageController:
         split.setStretchFactor(0, 145)
         split.setStretchFactor(1, 100)
         split.setSizes([740, 510])
-        # Where the user last left the divider between the list and the
-        # background (owner, 2026-11-04).
         saved = self.window.settings.value("library/split_state")
         if saved is not None:
             split.restoreState(saved)
@@ -1564,8 +1402,6 @@ class LibraryPageController:
         self.library_rating_note.hide()
         footer.addWidget(self.library_rating_note)
         self.scan_progress = QProgressBar()
-        # Indeterminate: the walk discovers files as it goes, so there is no
-        # honest total to count towards until it has already finished.
         self.scan_progress.setRange(0, 0)
         self.scan_progress.setFixedSize(140, 4)
         self.scan_progress.setTextVisible(False)
@@ -1577,9 +1413,6 @@ class LibraryPageController:
         for widget in (self.library_search, self.song_list, self.difficulty_list):
             widget.installEventFilter(self.keys)
 
-        # Into the Mappack Creator, from here (owner, 2026-10-21). Not shown on
-        # this page; the creator's own section names it. With Shift held the =
-        # key reports itself as +, so both spellings are bound.
         for sequence in ("Ctrl+Shift+=", "Ctrl+Shift++"):
             shortcut = QShortcut(QKeySequence(sequence), page)
             shortcut.setContext(Qt.WidgetWithChildrenShortcut)
@@ -1595,8 +1428,6 @@ class LibraryPageController:
         window chrome. Again on a theme switch (MainWindow.retheme)."""
         desktop = windose.active()
         self.page.setStyleSheet(self._sheet() + (windose.library_chrome() if desktop else ""))
-        # Room around the two windows for the wallpaper to read as a desktop:
-        # at the page's own 12px it was a striped border, not a floor.
         self.page.layout().setContentsMargins(*((28, 20, 28, 12) if desktop else (12, 10, 12, 6)))
         self._split.setHandleWidth(20 if desktop else self._handle_width)
 
@@ -1629,8 +1460,6 @@ class LibraryPageController:
 
     def set_folder_text(self, folder: str) -> None:
         metrics = self.library_folder_label.fontMetrics()
-        # 160, not 260: this row heads the right column now, and its width is
-        # that column's minimum -- at 1366 wide the song list had 360px.
         shown = metrics.elidedText(folder, Qt.ElideMiddle, 160) if folder else tr("MainWindow", "Songs folder")
         self.library_folder_label.setText(shown)
         change = tr("MainWindow", "Change folder…")
@@ -1684,10 +1513,8 @@ class LibraryPageController:
         elif player is not None and player.playbackState() == QMediaPlayer.PausedState:
             player.play()
         elif player is not None and self._preview_audio is not None:
-            self._play_preview()  # stopped: from the preview point again
+            self._play_preview()
         else:
-            # Nothing loaded yet (or stopped by opening a chart): load the
-            # selected difficulty's song now rather than after the settle delay.
             if self.difficulty_list.currentItem() is not None:
                 self.difficulty_changed()
                 self.preview_timer.stop()
@@ -1702,7 +1529,6 @@ class LibraryPageController:
         player.stop()
         player.setPosition(max(0, self._preview_ms if self._preview_ms >= 0 else int(player.duration() * 0.4)))
 
-    # -- recent charts ----------------------------------------------------
 
     def recent_charts(self) -> list[tuple[str, float | None]]:
         """[(path, when it was opened here)], newest first. An entry from
@@ -1728,22 +1554,18 @@ class LibraryPageController:
 
     def refresh_continue_row(self) -> None:
         original = self.original_metadata_check.isChecked()
-        # Case-folded: the saved path is resolved and the scanned one is as
-        # the Songs folder was typed, and "D:/osu!/songs" missed "D:\osu!\Songs".
         known = {os.path.normcase(d.path): d for group in self.library_songs.values() for d in group}
         shown = 0
         for path, opened in self.recent_charts():
             if shown == len(self.continue_cards):
                 break
             if not Path(path).is_file():
-                continue  # deleted or moved since: nothing to reopen
+                continue
             difficulty = known.get(os.path.normcase(path))
             if difficulty is not None:
                 title, version = difficulty.display_title(original), difficulty.version
                 background = difficulty.folder / difficulty.background if difficulty.background else None
             else:
-                # Opened here but not in the index (another folder, or not
-                # scanned yet): its own header, rather than the file name.
                 header = read_header(Path(path)) or {}
                 pair = ("title_unicode", "title") if original else ("title", "title_unicode")
                 title = next((header.get(key) for key in pair if header.get(key)), Path(path).parent.name)
@@ -1764,7 +1586,6 @@ class LibraryPageController:
             return None
         cache = self.__dict__.setdefault("_card_art_cache", {})
         if path not in cache:
-            # Cards are ~240px wide; twice that keeps the crop sharp.
             cache[path] = decode_background(path, 480) if path.is_file() else None
         return cache[path]
 
@@ -1777,8 +1598,6 @@ class LibraryPageController:
         double click opens it from here, as for any other selection.
         """
         if not self.select_chart(path):
-            # Not in the library at all (a chart outside the Songs folder):
-            # there is nothing to select, so opening is the only thing to do.
             self.open_recent(path)
             return
         self.difficulty_list.setFocus()
@@ -1790,7 +1609,6 @@ class LibraryPageController:
         folder = os.path.normcase(str(Path(path).resolve().parent))
         row = self._song_row_for(folder)
         if row is None and self.library_search.text():
-            # Filtered out by a search, not missing: show it.
             self.library_search.clear()
             row = self._song_row_for(folder)
         if row is None:
@@ -1817,7 +1635,6 @@ class LibraryPageController:
         if self.window.state.source_path == Path(path).resolve():
             self.remember_recent(Path(path))
 
-    # -- folder, scan, cache --------------------------------------------------
 
     def start(self) -> None:
         """First thing after the window is shown: get a folder, then scan it.
@@ -1830,8 +1647,6 @@ class LibraryPageController:
         if folder and Path(folder).is_dir() and self.window.settings.bool_value("setup/completed", False):
             self.start_scan()
             return
-        # First start: say what the folder picker about to open is for, in the
-        # language just chosen, before dropping someone into a bare dialog.
         QMessageBox.information(
             self.window,
             tr("MainWindow", "Select your osu! Songs folder"),
@@ -1858,8 +1673,6 @@ class LibraryPageController:
         if not folder:
             return
         self.window.settings.set_value("library/songs_folder", folder)
-        # Only now is first-time setup really done; cancelling the picker
-        # leaves the flag unset so the next launch offers it again.
         self.window.settings.set_value("setup/completed", True)
         self.window.settings.sync()
         self.start_scan()
@@ -1877,7 +1690,7 @@ class LibraryPageController:
         try:
             self.window._library_cache_path().unlink()
         except OSError:
-            pass  # Never there, or not ours to delete: the walk still rebuilds it.
+            pass
         self.library_cache = Cache()
         self.library_songs = {}
         self.listed_paths = set()
@@ -1902,15 +1715,10 @@ class LibraryPageController:
         what was written, so neither is re-read -- only the index, or song
         select went on listing the Artist and Title the file no longer has."""
         if not from_osu:
-            # The library's own key, which a saved state's path (resolved, or
-            # cased differently) need not equal; a folder it never listed has
-            # nothing to update.
             names = {os.path.normcase(str(folder)), os.path.normcase(str(folder.resolve()))}
             folder = next((key for key in self.library_songs if os.path.normcase(str(key)) in names), None)
             if folder is None:
                 return
-        # A fresh dict, not the library's: `scan` drops every cache entry it
-        # did not walk past, which over one folder is everything else.
         fresh: dict[str, list] = {}
         found = [d for d in scan(folder, fresh) if d is not None]
         for key in [key for key in self.library_cache if Path(key).parent == folder]:
@@ -1928,14 +1736,10 @@ class LibraryPageController:
         try:
             save_cache(self.window._library_cache_path(), self.library_cache)
         except OSError:
-            pass  # Same trade as finish_scan: the list matters more.
-        # Selection is kept by folder, but the row is re-set from -1 so the
-        # difficulty list refills from the new entries.
+            pass
         self.rebuild_song_list()
         if not from_osu:
             return
-        # And the editor's copies of them, or opening one shows this session's
-        # version rather than the file just re-read.
         resolved = folder.resolve()
         self.window._reload_from_disk([path for path in list(self.window._states) if path.parent == resolved])
 
@@ -1948,16 +1752,11 @@ class LibraryPageController:
         self.scan_timer.stop()
         self.load_star_ratings(Path(folder))
         self.library_cache = load_cache(self.window._library_cache_path())
-        # Show the saved index first, then verify it: on every start after the
-        # first, the list is complete before a single file has been reopened.
         self.library_songs = group_by_song(songs_from_cache(self.library_cache, Path(folder)))
         self.listed_paths = {
             difficulty.path for group in self.library_songs.values() for difficulty in group
         }
         self.rebuild_song_list()
-        # The walk fills a separate dict that becomes the authoritative one at
-        # the end, so difficulties deleted since the last run disappear -- while
-        # anything genuinely new is added to the visible list as it is found.
         self._scan_songs = {}
         self._scan_files = 0
         self._scan_since_refresh = 0
@@ -1986,8 +1785,6 @@ class LibraryPageController:
                     self.listed_paths.add(found.path)
                     self.library_songs.setdefault(found.folder, []).append(found)
                     self._scan_since_refresh += 1
-        # Redrawing a list of thousands of rows costs far more than the scan
-        # slice itself, so it happens on found songs, not on every tick.
         if self._scan_since_refresh >= 200:
             self._scan_since_refresh = 0
             self.rebuild_song_list()
@@ -1997,13 +1794,11 @@ class LibraryPageController:
         self.scan_timer.stop()
         self._scan_iterator = None
         self.scan_progress.setVisible(False)
-        # What the walk actually found wins: this is where songs deleted since
-        # the last run leave the list.
         self.library_songs = self._scan_songs
         try:
             save_cache(self.window._library_cache_path(), self.library_cache)
         except OSError:
-            pass  # A browsable list now matters more than a fast start next time.
+            pass
         self.rebuild_song_list()
         self.update_scan_status(tr("MainWindow", "{songs} taiko songs, {files} files scanned"))
 
@@ -2030,7 +1825,6 @@ class LibraryPageController:
         self.library_status.setText(
             template.format(files=self._scan_files, songs=len(self.library_songs))
         )
-        # The first scan, with nothing found yet: placeholder rows, not a void.
         self.scan_shimmer.setVisible(self._scan_iterator is not None and not self.library_songs)
 
     def rebuild_song_list_entering(self) -> None:
@@ -2039,7 +1833,6 @@ class LibraryPageController:
         self.rebuild_song_list()
         self.song_entrance.start()
 
-    # -- the two lists ----------------------------------------------------
 
     def original_metadata_toggled(self, checked: bool) -> None:
         self.window.settings.set_value("library/original_metadata", checked)
@@ -2089,9 +1882,6 @@ class LibraryPageController:
             if group and group != current_group:
                 current_group = group
                 header = QListWidgetItem(group)
-                # Enabled but not selectable: a divider you cannot land on,
-                # while still painting in the enabled palette -- NoItemFlags
-                # would grey the text out and lose the accent colour.
                 header.setFlags(Qt.ItemIsEnabled)
                 font = header.font()
                 font.setBold(True)
@@ -2117,14 +1907,11 @@ class LibraryPageController:
         artist = first.display_artist(original)
         subtitle = " · ".join(part for part in (
             artist, tr("MainWindow", "mapped by {name}").format(name=first.creator) if first.creator else "") if part)
-        # The dots skip the MD5 check: only the selected song's files are hashed.
         entries = [self.rating_entry(d) for d in difficulties]
         stars = sorted((e.taiko_stars if e else None for e in entries), key=lambda value: (value is None, value or 0))
         return {"title": first.display_title(original), "subtitle": subtitle, "stars": stars}
 
     def song_selected(self, row: int) -> None:
-        # The difficulty list is refilled below and lands on its first row by
-        # itself: that is part of picking a song, not a second pick.
         self._quiet_difficulty = True
         try:
             self._song_selected(row)
@@ -2136,14 +1923,12 @@ class LibraryPageController:
         item = self.song_list.item(row)
         if item is None or item.data(Qt.UserRole) is None:
             self.update_open_button()
-            # No song, no chart: the preview goes with the difficulties.
             self.chart_preview.hide()
             self._fit_banner()
             self.chart_frame.stop()
             self._chart_shown = self._chart_pending = None
-            return  # a group header
+            return
         folder = Path(item.data(Qt.UserRole))
-        # A different song, not the same one re-listed by a search keystroke.
         new_song = folder != self._sounded_song
         if new_song:
             self._sounded_song = folder
@@ -2160,7 +1945,6 @@ class LibraryPageController:
             if entry is not None:
                 rated_md5[difficulty.path] = entry.md5
             rated.append((difficulty, stars, False))
-        # Easiest first, as osu! lists them; unrated after, by name.
         rated.sort(key=lambda entry: (entry[1] is None, entry[1] or 0.0, entry[0].version.lower()))
         for difficulty, stars, stale in rated:
             entry_item = QListWidgetItem(difficulty.version or difficulty.path.stem)
@@ -2179,9 +1963,6 @@ class LibraryPageController:
             self.difficulty_list.addItem(entry_item)
         first = difficulties[0]
         artist = first.display_artist(original)
-        # The song's words; the art and the beat are the selected
-        # difficulty's (see _show_banner_art, _keep_time_with), set once
-        # difficulty_changed below runs.
         self._banner_song = (
             first.display_title(original),
             " · ".join(part for part in (artist, tr("MainWindow", "mapped by {name}").format(name=first.creator)
@@ -2193,18 +1974,12 @@ class LibraryPageController:
             self.difficulty_list.setCurrentRow(0)
         if new_song:
             self.difficulty_entrance.start()
-        # A range's most common BPM reads the whole file, so it is found off
-        # the GUI thread the first time and remembered after.
         unknown = [d for d in difficulties if d.notes and round(d.bpm_min) != round(d.bpm_max)
                    and d.path not in self._common_bpm]
         if unknown:
             self.jobs.submit(lambda: {d.path: most_common_bpm(d.path) for d in unknown},
                              lambda found: self._show_common_bpm(found, unknown))
         if rated_md5:
-            # osu! keys its rating to the file's hash: an edit since, here or
-            # anywhere, leaves the number describing a chart that is gone.
-            # Hashed off the GUI thread -- every difficulty of the song, on
-            # every selection, was 62ms of the stutter -- and marked when done.
             self.jobs.submit(lambda: {path: osu_db.file_md5(path) for path in rated_md5},
                              lambda found: self._mark_stale(found, rated_md5))
         self.difficulty_changed()
@@ -2260,8 +2035,6 @@ class LibraryPageController:
         if not difficulty.background:
             self.song_banner.set_art(None)
             return
-        # Decoded off the GUI thread (33ms median, measured), and crossfaded
-        # in when it lands -- unless the selection has moved on by then.
         path = difficulty.folder / difficulty.background
         self.jobs.submit(lambda: decode_background_image(path, 1280),
                          lambda image: self._banner_art_decoded(key, image))
@@ -2288,18 +2061,14 @@ class LibraryPageController:
         banner = self.song_banner
         banner.set_preview(start)
         if audio == self._beat_audio and banner._clock is not None:
-            # Same audio: the clock already runs on it, only the lines change.
             banner.set_tempo(tempo, self._banner_clock, self._banner_playing)
             return
         self._beat_audio = audio
-        # Until the preview is heard, count from where it will start.
         self._beat_anchor_ms = start if start >= 0 else (tempo[0][0] if tempo else 0.0)
         self._beat_elapsed.start()
         banner.set_tempo(tempo, self._banner_clock, self._banner_playing)
-        # The track is the song: its real length once the player has opened
-        # it, and until then the chart's, which stops at the last note.
         banner.set_duration(self._audio_durations.get(audio) or float(difficulty.length_ms or 0))
-        banner.set_kiai([])  # the new chart's arrive with it (_load_chart_preview)
+        banner.set_kiai([])
         banner.glide(rewind=True)
 
     def _banner_has_song(self) -> bool:
@@ -2320,8 +2089,8 @@ class LibraryPageController:
         if self._banner_playing():
             return self._beat_clock()
         if self._banner_has_song():
-            return float(self.preview_player.position())  # where it was paused or stopped
-        return self._beat_anchor_ms  # where it will start
+            return float(self.preview_player.position())
+        return self._beat_anchor_ms
 
     def _beat_clock(self) -> float:
         """Song milliseconds for the beat line: the preview's position while it
@@ -2340,7 +2109,6 @@ class LibraryPageController:
         the preview point) is taken at once.
         """
         player = self.preview_player
-        # Wall time runs at 1x; the song runs at the rate mod's rate.
         rate = player.playbackRate() if player is not None else 1.0
         now = self._beat_anchor_ms + self._beat_elapsed.elapsed() * rate
         if (player is not None and self._preview_audio == self._beat_audio
@@ -2396,16 +2164,12 @@ class LibraryPageController:
             self._show_banner_art(difficulty)
             self._keep_time_with(difficulty)
             self._chart_pending = difficulty.path
-            # The chart on screen fades while the next one settles and loads,
-            # so it never sits there scrolling to the wrong song's clock; one
-            # come back to before it was replaced fades straight back in.
             if difficulty.path == self._chart_shown:
                 self.chart_preview.fade_chart(1.0, CHART_FADE_IN_MS)
             else:
                 self.chart_preview.fade_chart(0.0, CHART_FADE_OUT_MS)
             self.chart_timer.start()
 
-    # -- the chart preview under the banner -------------------------------
 
     def set_chart_preview_share(self, percent: int) -> None:
         percent = max(SONG_SELECT_PREVIEW_MIN_PERCENT, min(SONG_SELECT_PREVIEW_MAX_PERCENT, int(percent)))
@@ -2443,21 +2207,15 @@ class LibraryPageController:
             return
         document = self._chart_documents.get(path)
         if document is None:
-            # Parsed on a worker: up to 20ms of pure Python on the GUI thread
-            # was the longest single block left in a switch (measured). It
-            # still shares the GIL, but in the interpreter's 5ms slices rather
-            # than one frame-eating piece. Unreadable: the job fails, and the
-            # preview keeps what it had.
             self.jobs.submit(lambda: parse_osu(path), lambda parsed: self._chart_parsed(path, parsed))
             return
         self._show_chart(path, document)
 
     def _chart_parsed(self, path: Path, document) -> None:
-        # A handful, not the library: each holds every hit object.
         if len(self._chart_documents) >= 8:
             self._chart_documents.pop(next(iter(self._chart_documents)))
         self._chart_documents[path] = document
-        if path == self._chart_pending:  # still the one wanted
+        if path == self._chart_pending:
             self._show_chart(path, document)
 
     def apply_skin(self) -> None:
@@ -2469,13 +2227,9 @@ class LibraryPageController:
         if base is None:
             return
         folder = self._chart_shown.parent if self._chart_shown is not None else None
-        # A set without art of its own wears the chosen skin alone: `base`
-        # still carries the editor's map, so a beatmap skin left with it went
-        # on showing on every other song (owner, 2026-11-05).
         own = folder is not None and bool(element_paths(folder))
         key = (id(base), folder if own else None)
         if self._set_skin_key != key:
-            # One at a time: it is the shown one, and each holds pixmaps.
             self._set_skin_key = key
             self._set_skin = TaikoSkin(base.folder, folder if own else None)
         skin = self._set_skin
@@ -2487,8 +2241,6 @@ class LibraryPageController:
         self.apply_skin()
         self.chart_preview.refresh_notes(document)
         self.song_banner.set_kiai(self.chart_preview.kiai_bands)
-        # In from nothing whatever the last one was doing: its fade out may
-        # not have finished if the load was asked for directly (Play).
         self.chart_preview._set_chart_opacity(0.0)
         self.chart_preview.show()
         self._fit_banner()
@@ -2511,9 +2263,6 @@ class LibraryPageController:
         if not force and not self.chart_preview.isVisible():
             return
         if not force:
-            # Painted once per refresh of the screen it is on, not per tick of
-            # the 4ms timer -- 125 paints a second judders on a 100Hz screen
-            # just as the editor's fixed 120 did (display_frame_interval_ns).
             due = next_frame_due(
                 self._chart_frame_due_ns, self._chart_frame_clock.nsecsElapsed(),
                 display_frame_interval_ns(self.chart_preview.screen()))
@@ -2564,9 +2313,6 @@ class LibraryPageController:
             return
         player = self._ui_players.get(path)
         if player is None:
-            # QMediaPlayer rather than QSoundEffect: a skin's may be .ogg or
-            # .mp3, which QSoundEffect cannot open. A click this long can take
-            # the extra latency.
             player = QMediaPlayer(self.window)
             player.setAudioOutput(QAudioOutput(player))
             player.setSource(QUrl.fromLocalFile(str(path)))
@@ -2577,7 +2323,6 @@ class LibraryPageController:
         player.stop()
         player.play()
 
-    # -- song preview -----------------------------------------------------
 
     def schedule_preview(self, difficulty) -> None:
         if not difficulty.audio:
@@ -2587,9 +2332,6 @@ class LibraryPageController:
         except ValueError:
             preview_ms = -1
         audio = song_file(difficulty.folder, difficulty.audio)
-        # A difficulty open in the editor plays what the editor has, saved or
-        # not: the index is the file on disk, so after Add silence it went on
-        # naming the old track (owner, 2026-11-05).
         wanted = os.path.normcase(str(difficulty.path))
         open_state = next((state for path, state in getattr(self.window, "_states", {}).items()
                            if os.path.normcase(str(path)) == wanted), None)
@@ -2605,7 +2347,7 @@ class LibraryPageController:
         self._preview_pending = None
         if audio == self._preview_audio and self.preview_player is not None \
                 and self.preview_player.playbackState() == QMediaPlayer.PlayingState:
-            return  # another difficulty of the song already playing
+            return
         if not audio.is_file():
             self.stop_preview()
             return
@@ -2622,19 +2364,11 @@ class LibraryPageController:
         self.preview_player.stop()
         self._preview_audio, self._preview_ms = audio, preview_ms
         self.preview_player.audioOutput().setVolume(0.0)
-        # Set after stop(): stopping reports LoadedMedia too, and taken as a
-        # fresh load it started the song again the moment the page was left.
         self._preview_loading = True
         self.preview_player.setSource(QUrl.fromLocalFile(str(audio)))
 
     def _preview_state_changed(self, state) -> None:
         self.play_glyph.set_playing(state == QMediaPlayer.PlayingState)
-        # Re-anchor the beat clock on the player's own position whenever it
-        # starts or stops. Left alone, the anchor was wherever playback last
-        # was, and the wall time spent paused counted as song time: resumed
-        # after a long pause, the playhead (and the chart) showed where the
-        # song would have been had it kept playing, until the next position
-        # report snapped it back (owner, 2026-10-09).
         if self._preview_audio is not None and self._preview_audio == self._beat_audio:
             self._beat_anchor_ms = float(self.preview_player.position())
             self._beat_elapsed.restart()
@@ -2652,7 +2386,7 @@ class LibraryPageController:
             self._preview_loading = False
             self._play_preview()
         elif status == QMediaPlayer.EndOfMedia and self._preview_audio is not None:
-            self._play_preview()  # round again from the preview point, as song select does
+            self._play_preview()
 
     def continue_song(self, audio: Path, position_ms: int, preview_ms: int | None) -> None:
         """Play `audio` from `position_ms` now, looping to its preview point."""
@@ -2663,13 +2397,10 @@ class LibraryPageController:
 
     def _play_preview(self) -> None:
         player = self.preview_player
-        # osu! starts an unset PreviewTime at 40% of the track.
         start = self._preview_ms if self._preview_ms >= 0 else int(player.duration() * 0.4)
         if self._resume_ms is not None:
             start, self._resume_ms = self._resume_ms, None
         player.setPosition(max(0, start))
-        # Always the original speed and pitch: the rate mod is an editing/play
-        # choice, and the player object persists across songs.
         player.setPlaybackRate(1.0)
         player.play()
         if self._chart_shown is not None:
@@ -2723,9 +2454,6 @@ class LibraryPageController:
             return
         path = Path(item.data(Qt.UserRole)).resolve()
         self.stop_preview()
-        # _load_map_path reports its own failure, and moves to the Editor page
-        # itself once the difficulty really loaded. From here, and only here,
-        # the default views include a gameplay preview.
         self.window._gameplay_with_defaults = True
         try:
             self.window._load_map_path(path, refresh_difficulties=True)

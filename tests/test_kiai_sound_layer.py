@@ -108,15 +108,11 @@ class RangeToolTests(unittest.TestCase):
         self.window._add_editor_view("kiai_sound", self.path)
         frame = self.window._editor_views[-1]
         self.assertIsInstance(frame.sv_view, gui.SVEditorView)
-        # Unfiltered: the layer's whole subject is every layer's points at once.
         self.assertIsNone(frame.sv_view.point_times)
 
     def test_the_layer_shows_every_point_rather_than_one_structure_s(self):
-        # None means "owns every millisecond" -- the three structure SV layers
-        # each answer with a set instead, which is what filters their view.
         self.assertIsNone(self.window._sv_layer_times("kiai_sound", _EmptyDocument()))
 
-    # -- Kiai ---------------------------------------------------------------
 
     def test_a_kiai_edge_with_no_point_is_left_alone(self):
         """Nothing here may invent a timing point.
@@ -138,10 +134,6 @@ class RangeToolTests(unittest.TestCase):
 
     def test_kiai_range_is_one_undo_step(self):
         """One undo step for the whole range, however many points it flags."""
-        # 3500-4500 holds the fixture's own points, so there is something to
-        # flag without anything being created. The fixture already has kiai on
-        # elsewhere, so this compares against the range's own before/after
-        # rather than against an empty list.
         def flagged():
             return {round(p.time) for p in self.state.document.timing_points if p.kiai}
 
@@ -154,11 +146,6 @@ class RangeToolTests(unittest.TestCase):
         self.assertEqual(flagged(), before)
 
     def test_the_view_snaps_the_drag_so_the_handler_does_not(self):
-        # Deliberately off-grid: the range arrives already snapped (the view
-        # owns the grid *and* the Ctrl override that trades it for whole
-        # milliseconds), so it must be used as given rather than being pulled
-        # back onto a beat here. An existing point one millisecond inside the
-        # range is flagged; one millisecond outside it is not.
         self.window._set_kiai_range(self.path, 3999.0, 4500.0)
         self.assertTrue(self._point_at(4000).kiai)
 
@@ -178,7 +165,6 @@ class RangeToolTests(unittest.TestCase):
         self.window._sv_range_action(self.path, "kiai", 4500.0, 5500.0)
         self.assertEqual(len(self.state.document.timing_points), before)
 
-    # -- Volume -------------------------------------------------------------
 
     def _volume_params(self, **overrides) -> dict:
         params = {
@@ -212,8 +198,6 @@ class RangeToolTests(unittest.TestCase):
         self.assertEqual(after_ids, before_ids)
 
     def test_oscillated_volume_is_clamped_into_0_100(self):
-        # 20 +/- 80 fans to -44 and to 100 across the six points in range, so
-        # both ends of the clamp are exercised rather than merely available.
         self._spread_inherited_points()
 
         self.window._generate_sv(
@@ -230,9 +214,6 @@ class RangeToolTests(unittest.TestCase):
         self.assertIn(0, volumes, "the lower clamp never fired")
 
     def test_a_volume_sweep_leaves_scroll_speed_and_kiai_alone(self):
-        # 2000 is the fixture's kiai green line at 0.75x. The Volume tool
-        # only ever touches the .volume field, so both properties survive
-        # untouched rather than needing to be restated.
         self.window._generate_sv(
             self.path, 1000.0, 3500.0, self._volume_params(), volume=True,
         )
@@ -268,7 +249,6 @@ class RangeToolTests(unittest.TestCase):
 
     def test_volume_with_no_timing_point_in_range_toasts_and_changes_nothing(self):
         before = [(point.uid, point.volume) for point in self.state.document.timing_points]
-        # Nothing sits between the fixture's 2000 and 4000 lines.
         self.window._generate_sv(
             self.path, 2500.0, 3500.0, self._volume_params(), volume=True,
         )
@@ -361,11 +341,6 @@ class VolumeReachesTheHitsoundsTests(RangeToolTests):
         note = min(self.state.document.hit_objects, key=lambda n: n.time)
         self.window._edit_volume_point(self.state.source_path, point.uid, 30)
         self.assertEqual(point.volume, 30)
-        # Through the forwarder's own schedule rather than a fresh call to
-        # `hitsound_schedule`: what has to hold is that the *window* re-sent
-        # after the edit, not merely that the pure function can resolve a
-        # volume. The sound itself is mixed into the music stream from these
-        # three lists (`audio_engine.HitsoundMixer`).
         times, _keys, volumes = self.window.hitsounds.schedule
         index = times.index(float(note.time))
         self.assertAlmostEqual(volumes[index], 0.3)
@@ -441,7 +416,6 @@ class VolumeDialogRowTests(unittest.TestCase):
 
     def test_volume_mode_offers_no_placement_or_omit_barline(self):
         dialog = self._dialog(volume=True)
-        # The combo is the model behind pills; the field is what is shown.
         self.assertFalse(gui.is_row_visible(None, dialog.placement_combo))
         self.assertFalse(dialog.omit_barline_check.isVisibleTo(dialog))
         self.assertFalse(dialog.relative_to_final_bpm_check.isVisibleTo(dialog))

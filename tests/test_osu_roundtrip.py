@@ -21,7 +21,6 @@ from osu_io.parser import parse_osu
 from osu_io.writer import write_osu
 from tests.osu_fixtures import ALL_FIXTURES, write_fixture
 
-# Lines write_osu is permitted to rewrite.
 MUTABLE_PREFIXES = ("Version:", "ApproachRate:", "CircleSize:")
 
 
@@ -170,7 +169,6 @@ class FixtureShapeTests(unittest.TestCase):
                     document = parse_osu(write_fixture(Path(directory), name))
                     self.assertTrue(document.version, f"{name}: no version parsed")
                     if name == "empty_chart":
-                        # Its whole hazard is having none.
                         self.assertEqual(document.hit_objects, [])
                         continue
                     self.assertTrue(document.hit_objects, f"{name}: no hit objects parsed")
@@ -179,12 +177,12 @@ class FixtureShapeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             source = write_fixture(Path(directory), "full_v14")
             text = source.read_bytes().decode("utf-8")
-            self.assertIn("256,192,54692,2,12,L|624:192,643,-0.0001", text)  # fake slider
-            self.assertIn(",12,0,7000,", text)                               # spinner with end time
-            self.assertIn("2000,-133.33333333333334,", text)                 # inherited SV point
-            self.assertIn("6000,400,4,1,0,70,1,8", text)                     # omit-first-barline
-            self.assertIn("2,10000,12000", text)                             # break period
-            self.assertIn("Combo1 : 255,192,0", text)                        # colours
+            self.assertIn("256,192,54692,2,12,L|624:192,643,-0.0001", text)
+            self.assertIn(",12,0,7000,", text)
+            self.assertIn("2000,-133.33333333333334,", text)
+            self.assertIn("6000,400,4,1,0,70,1,8", text)
+            self.assertIn("2,10000,12000", text)
+            self.assertIn("Combo1 : 255,192,0", text)
 
 
 if __name__ == "__main__":

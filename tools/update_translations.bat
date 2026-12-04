@@ -4,9 +4,6 @@ cd /d "%~dp0\.."
 set "PY=.venv\Scripts\python.exe"
 if not exist "%PY%" set "PY=python"
 
-REM translations\taiko_ja.ts is the reviewed catalog and the single source of
-REM truth. Edit it by hand or in Qt Linguist. Nothing in this script rewrites
-REM application source or machine-translates entries.
 
 call "%~dp0compile_translations.bat"
 if errorlevel 1 exit /b 1

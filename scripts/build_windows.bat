@@ -156,8 +156,6 @@ if exist "VERSION" (
     copy /Y "VERSION" "dist\KatsuDonEditor\VERSION" >nul
 )
 
-rem Read the version rather than hardcoding it: the old literal path silently
-rem shipped the previous release's notes for a whole version after each bump.
 set "APP_VERSION="
 if exist "VERSION" set /p APP_VERSION=<VERSION
 

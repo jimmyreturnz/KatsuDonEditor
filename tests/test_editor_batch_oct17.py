@@ -64,7 +64,6 @@ class WindowTests(unittest.TestCase):
         QTest.keyClick(self.view, key)
         _settle()
 
-    # -- Z / X / C ---------------------------------------------------------------
 
     def test_z_seeks_to_the_first_note(self):
         self._key(Qt.Key_Z)
@@ -80,7 +79,6 @@ class WindowTests(unittest.TestCase):
         self._key(Qt.Key_C)
         self.assertEqual(self.toggles, [1])
 
-    # -- F5 ------------------------------------------------------------------------
 
     def _edit_on_disk(self) -> None:
         text = self.path.read_text(encoding="utf-8")
@@ -132,7 +130,6 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(asked, [1])
         self.assertEqual(state.document.version, version)
 
-    # -- the header ----------------------------------------------------------------
 
     def test_header_press_focuses_its_view(self):
         frame = next(f for f in self.window._editor_views if f.view_type == "sv")
@@ -142,7 +139,6 @@ class WindowTests(unittest.TestCase):
         _settle()
         self.assertTrue(frame.focused)
 
-    # -- mods ----------------------------------------------------------------------
 
     def test_mods_chip_is_off_song_select(self):
         self.window._set_mods({"HD"})
@@ -163,7 +159,6 @@ class WindowTests(unittest.TestCase):
         self.window._load_map_path(other.resolve())
         self.assertEqual(self.window._mods, frozenset())
 
-    # -- spinner -------------------------------------------------------------------
 
     def test_spinner_band_is_grabbable(self):
         self.window.seek_audio(6000.0)
@@ -175,7 +170,6 @@ class WindowTests(unittest.TestCase):
         y = self.view.note_center_y(note, self.view._baseline_y(), self.view.note_radii()[1])
         self.assertTrue(self.view._press_is_on_note_body(note, middle, y))
 
-    # -- Generate SV -----------------------------------------------------------------
 
     def _green(self, time, sv):
         point = TimingPoint.inherited_at(time, sv)
@@ -183,8 +177,6 @@ class WindowTests(unittest.TestCase):
         return point
 
     def test_prefill_reads_the_lines_inside_the_selection(self):
-        # svselection1: each note's line 5ms ahead of it, the drag starting
-        # just before the first -- the line before the run (2.0) is not it.
         self._green(800, 2.0)
         self._green(995, 2.7)
         self._green(1495, 2.0)

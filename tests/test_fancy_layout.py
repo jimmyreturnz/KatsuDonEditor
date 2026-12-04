@@ -32,7 +32,7 @@ class CanvasProportionTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self.canvas = gui.TransformCanvas()
-        self.canvas.resize(1624, 924)  # a 1600x900 render area inside the 12px margin
+        self.canvas.resize(1624, 924)
         self.canvas._update_view_geometry()
         self.render = self.canvas.render_rect
         self.playfield = self.canvas.playfield_rect
@@ -201,7 +201,6 @@ class CircleSizeTests(_Window):
         self.assertAlmostEqual(gui.osu_circle_radius(10.0), 9.6, places=6)
 
     def test_loading_a_map_sets_the_cs_box_from_it(self):
-        # The fixture says CircleSize:5; the box used to stay at its 7.0.
         self.assertAlmostEqual(self.window.circle_size_control.value(), 5.0)
         self.assertAlmostEqual(self.window.canvas.circle_size, 5.0)
 
@@ -212,7 +211,6 @@ class CircleSizeTests(_Window):
         control.slider.setValue(420)
         self.assertAlmostEqual(control.value(), 4.2)
         self.assertAlmostEqual(self.window.canvas.circle_size, 4.2)
-        # One emit per step: the slider writes the box, and only the box emits.
         self.assertEqual(seen, [4.2])
         control.value_box.setValue(6.5)
         self.assertEqual(control.slider.value(), 650)

@@ -46,9 +46,6 @@ class SVEditorViewTieBreakTests(unittest.TestCase):
         view = gui.SVEditorView()
         view.window_ms = 4000.0
         view.current_time = 0.0
-        # Insertion order matters, not list order handed in: sorted_by_time
-        # is stable, so whichever of these is listed last stays last among
-        # the tie once set_timing_points sorts by time alone.
         view.load_document(_Document([old, new]))
         return view
 

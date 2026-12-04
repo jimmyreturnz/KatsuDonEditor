@@ -70,8 +70,6 @@ class CtrlSelectTests(unittest.TestCase):
         for time_ms in (1000, 2000, 3000):
             self._click_note(time_ms, CTRL)
         self.assertEqual(self.view.selected, {self._index(t) for t in (1000, 2000, 3000)})
-        # On a selected note: only that one goes, not the whole selection the
-        # press grabbed for a possible drag.
         self._click_note(2000, CTRL)
         self.assertEqual(self.view.selected, {self._index(1000), self._index(3000)})
         self._click_note(1500)
@@ -79,7 +77,7 @@ class CtrlSelectTests(unittest.TestCase):
 
     def test_a_ctrl_band_adds_to_the_selection(self):
         self._click_note(1000)
-        y = 5.0  # above the note row: a band, not a grab
+        y = 5.0
         view = self.view
         view.mousePressEvent(_event(QMouseEvent.Type.MouseButtonPress, view.x_for_time(1900), y, CTRL))
         view.mouseMoveEvent(_event(QMouseEvent.Type.MouseMove, view.x_for_time(2600), y, CTRL))
@@ -97,7 +95,6 @@ class CtrlSelectTests(unittest.TestCase):
         self.assertEqual(
             self.window._sv_generation_times(self.state, 900, 3100, params), [1500.0, 2500.0],
         )
-        # A selection nowhere in the range is no reason to generate nothing.
         self.assertEqual(
             self.window._sv_generation_times(self.state, 2900, 3100, params), [3000.0],
         )

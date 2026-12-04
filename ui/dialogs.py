@@ -79,11 +79,6 @@ def set_row_visible(layout: QFormLayout | None, widget: QWidget, visible: bool) 
         layout.setRowVisible(widget, visible)
 
 
-# Decimals an SV value can be *typed* to. A green line's multiplier is
-# -100/beat_length, so under a 60000 BPM red line the SV that moves a note a
-# visible distance differs from its neighbour in the seventh decimal. The graph
-# still labels at 2dp: it is read at a glance, and 8 decimals on every point is
-# a smear -- the spin boxes are where a value is actually tuned.
 SV_DECIMALS = 8
 
 
@@ -111,9 +106,6 @@ class AddViewDialog(QDialog):
         layout = QFormLayout(self)
 
         self.type_combo = QComboBox()
-        # Literal tr() calls, one per type: the i18n coverage gate statically
-        # scans for tr("context", "constant") pairs and would silently miss a
-        # dynamic VIEW_TYPE_LABELS[key] lookup here.
         self.type_combo.addItem(tr("MainWindow", "Chart"), "chart")
         if gimmick:
             self.type_combo.addItem(tr("MainWindow", "Regular Chart Only"), "chart_regular")
@@ -129,9 +121,6 @@ class AddViewDialog(QDialog):
         self.type_combo.addItem(tr("MainWindow", "Density"), "density")
         layout.addRow(tr("MainWindow", "View type"), self.type_combo)
 
-        # The gimmick page edits exactly one difficulty, so it keeps the plain
-        # combo it always had -- one entry, disabled by the caller. Only the
-        # Editor page gets the list below.
         self.difficulty_combo: QComboBox | None = None
         self.difficulty_list: QListWidget | None = None
         self.all_difficulties_check: QCheckBox | None = None
@@ -149,11 +138,6 @@ class AddViewDialog(QDialog):
             self._add_buttons(layout)
             return
 
-        # A checkable list rather than a combo: a mapset is several
-        # difficulties of one song, and opening a chart for each of them meant
-        # walking this dialog once per difficulty. Ticking is also how "all of
-        # them" is expressed, so there is no separate All entry competing with
-        # the real ones for a slot in the list.
         self.difficulty_list = QListWidget()
         self.difficulty_list.setSelectionMode(QAbstractItemView.NoSelection)
         for label, path in difficulties:
@@ -162,9 +146,6 @@ class AddViewDialog(QDialog):
             item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
             item.setCheckState(Qt.Unchecked)
             self.difficulty_list.addItem(item)
-        # The difficulty being edited, not whichever one sorts first: adding a
-        # view is nearly always about the one already open. Falls back to the
-        # first, so the dialog never opens with nothing to add.
         self._check_default(str(current) if current is not None else None)
         self._size_difficulty_list()
         self.difficulty_list.itemChanged.connect(self._difficulty_checked)
@@ -229,8 +210,6 @@ class AddViewDialog(QDialog):
         match.setCheckState(Qt.Checked)
 
     def _toggle_all_difficulties(self, checked: bool) -> None:
-        # Blocked because itemChanged fires per row and would otherwise untick
-        # this box again on the first one it sets.
         self.difficulty_list.blockSignals(True)
         for item in self._items():
             item.setCheckState(Qt.Checked if checked else Qt.Unchecked)
@@ -361,16 +340,8 @@ class GimmickEntryDialog(QDialog):
         body.setWordWrap(True)
         layout.addWidget(body)
 
-        # Which difficulty the grid comes from. Asked here rather than
-        # discovered later because the answer has to be settled before the first
-        # placement writes a 60000 BPM line into whatever would otherwise have
-        # been the source of it.
         layout.addWidget(QLabel(tr("MainWindow", "Timing reference")))
         self.reference_combo = QComboBox()
-        # Difficulty names are long and the combo sized itself to the shortest
-        # one, so the entry it was showing was usually elided into
-        # unreadability -- the one control on this dialog whose whole job is to
-        # say which file you are choosing.
         self.reference_combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.reference_combo.setMinimumWidth(360)
         for label, path in references or ():
@@ -400,8 +371,6 @@ class GimmickEntryDialog(QDialog):
         layout.addWidget(note)
 
         buttons = QDialogButtonBox()
-        # Explicit roles rather than Yes/No: all three are affirmative answers
-        # to different questions, and only Cancel actually leaves.
         create = buttons.addButton(tr("MainWindow", "Yes"), QDialogButtonBox.AcceptRole)
         use_current = buttons.addButton(
             tr("MainWindow", "Use This One"), QDialogButtonBox.ActionRole
@@ -428,7 +397,6 @@ class GimmickEntryDialog(QDialog):
         return Path(data) if data else None
 
 
-# Read as each diagram is drawn, so a theme switch reaches them.
 def _diagram_ink() -> QColor:
     return theme.color("#e8edf3")
 
@@ -440,8 +408,6 @@ def _diagram_muted() -> QColor:
 _DIAGRAM_RULE = QColor(255, 255, 255, 20)
 
 
-# Off while a diagram is drawn as a Convert Notes tile: at that size its
-# labels are a smudge, and the tile's own caption names the structure.
 _diagram_labels = True
 
 
@@ -653,12 +619,6 @@ class GimmickConfigDialog(SheetDialog):
         self.bpm_spin.setDecimals(0)
         self.bpm_spin.setValue(config.gimmick_bpm)
 
-        # The other half of the pair the owner asked to separate: the BPM
-        # above is how invisible the note is, this one is how fast the chart
-        # runs once the structure has given it back. Unchecked is the
-        # chart's own BPM at that millisecond, which is what every structure
-        # written before this dial existed used. Same shape as the two BPM
-        # boxes below it.
         self.restore_bpm_check = QCheckBox(tr("MainWindow", "Custom"))
         self.restore_bpm_check.setChecked(config.restore_bpm is not None)
         self.restore_bpm_spin = QDoubleSpinBox()
@@ -680,11 +640,6 @@ class GimmickConfigDialog(SheetDialog):
         self.spacing_spin.setValue(config.spacing_ms)
         self.spacing_spin.valueChanged.connect(self._update_caution)
 
-        # Kat's three mirrored pairs, independently configurable -- see the
-        # comment above `gimmick_session.DEFAULT_SPACING_MS`. Each feeds the
-        # same caution as the Don spacing above: any one of the four landing
-        # on the fake slider's own offset is a collision (`spacing_collides`
-        # now checks all four), so every spin box here re-runs it.
         self.kat_spacing1_spin = QSpinBox()
         self.kat_spacing1_spin.setRange(1, 1000)
         self.kat_spacing1_spin.setValue(config.kat_spacing1_ms)
@@ -706,11 +661,6 @@ class GimmickConfigDialog(SheetDialog):
         self.fake_offset_spin.valueChanged.connect(self._update_caution)
 
         self.length_spin = QDoubleSpinBox()
-        # Short enough to derive no duration: anything longer is a real,
-        # hittable drumroll. The upper bound is the config's own, so the box
-        # cannot ask for a length `GimmickConfig` would reject -- and it
-        # reaches the positive near-zero form (`0.001`) as well as the
-        # canonical negative one.
         self.length_spin.setRange(-100000.0, FAKE_SLIDER_MAX_LENGTH)
         self.length_spin.setDecimals(4)
         self.length_spin.setSingleStep(0.01)
@@ -727,21 +677,11 @@ class GimmickConfigDialog(SheetDialog):
         )
         self.place_notes_check.setChecked(config.place_notes)
 
-        # Plain fake sliders only -- Don/Kat need their squash and a shiny is
-        # identified by its line. Off is the bare drawn object, which is what
-        # the Multiple tool wants: on, it writes one line per slider in a run,
-        # each restating a BPM already in force.
         self.fake_red_line_check = QCheckBox(
             tr("MainWindow", "Write a red line for plain fake sliders")
         )
         self.fake_red_line_check.setChecked(config.fake_slider_red_line)
 
-        # Mirrored reads as one object centred on the note; unticked, the bars
-        # all trail it -- a squash on the note and its restores after it, which
-        # is the style several hand-made maps are written in and which nothing
-        # here could ask for before. One box per kind, beside that kind's own
-        # spacings: Don and Kat are separate structures layered on one region,
-        # and a single box made a centred Don force a centred Kat.
         self.mirror_don_check = QCheckBox(
             tr("MainWindow", "Mirror Don bars on both sides")
         )
@@ -755,10 +695,6 @@ class GimmickConfigDialog(SheetDialog):
         self.offset_spin.setRange(-1000, 1000)
         self.offset_spin.setValue(config.red_line_offset_ms)
 
-        # An uninherited point's BPM is also its scroll speed, so the plain red
-        # line tool is a speed change with no green line involved -- but only
-        # when it carries a BPM of its own. Unchecked it writes the chart's own
-        # BPM, which is the line that changes nothing but where the bars fall.
         self.red_bpm_check = QCheckBox(tr("MainWindow", "Custom"))
         self.red_bpm_check.setChecked(config.red_line_bpm is not None)
         self.red_bpm_spin = QDoubleSpinBox()
@@ -771,17 +707,10 @@ class GimmickConfigDialog(SheetDialog):
         self.red_bpm_spin.setEnabled(self.red_bpm_check.isChecked())
         self.red_bpm_check.toggled.connect(self.red_bpm_spin.setEnabled)
 
-        # Beats per bar for that same line. osu! reads meter from the
-        # uninherited point in force, so a standalone red line re-bars
-        # everything after it -- at 4/4 unless it is told otherwise. The
-        # ceiling matches TimingLineDialog's, where anti-barline's 999 lives.
         self.red_meter_spin = QSpinBox()
         self.red_meter_spin.setRange(1, 10000)
         self.red_meter_spin.setValue(config.red_line_meter)
 
-        # Bit 3 of the effects field. A fake slider's 60000 BPM line draws a bar
-        # nobody asked for; the barline layer's whole output is bars, so it is
-        # offered here only.
         self.omit_barline_check = QCheckBox()
         self.omit_barline_check.setChecked(config.omit_barline)
 
@@ -800,14 +729,6 @@ class GimmickConfigDialog(SheetDialog):
         self.shiny_bpm_spin.setSingleStep(0.01)
         self.shiny_bpm_spin.setValue(config.shiny_bpm_multiplier)
 
-        # Same trade as fake_red_line_check, for a shiny's own line. Free to
-        # turn off when the shiny decorates a note already in the chart --
-        # the note alone still identifies it. A shiny with no note of its own
-        # loses the only thing that told it apart from a plain fake slider.
-        # The other half of that line: without a restore it governs the rest
-        # of the map, and the second line a mapper would place by hand is
-        # exactly the one the Red Line tool refuses, since the slider's own
-        # line already owns that millisecond.
         self.fake_restore_after_check = QCheckBox(
             tr("MainWindow", "Restore the chart BPM 1 ms later"))
         self.fake_restore_after_check.setChecked(config.fake_slider_restore_after)
@@ -823,19 +744,9 @@ class GimmickConfigDialog(SheetDialog):
         self.fake_slider_bpm_spin.setSingleStep(0.01)
         self.fake_slider_bpm_spin.setValue(config.fake_slider_bpm_multiplier)
 
-        # The anti-barline converter's four numbers. All four are ratios and
-        # counts rather than milliseconds, so they hold at any BPM: the wall is
-        # a fraction of a beat, the slowdown a factor of it, and the two slit
-        # widths a count of wall ticks.
         self.anti_density_spin = QSpinBox()
         self.anti_density_spin.setRange(1, 10000)
         self.anti_density_spin.setValue(config.anti_lines_per_beat)
-        # Same shape as the plain red-line BPM above, and for the same reason:
-        # unchecked writes the chart's own BPM at each line, which only moves
-        # where the bars fall; a typed value is the scroll effect, since an
-        # uninherited point's BPM is its scroll speed. DEFAULT_RED_LINE_BPM is
-        # only the number the box opens on -- it is never written unless
-        # Custom is ticked.
         self.anti_bpm_check = QCheckBox(tr("MainWindow", "Custom"))
         self.anti_bpm_check.setChecked(config.anti_wall_bpm is not None)
         self.anti_bpm_spin = QDoubleSpinBox()
@@ -854,7 +765,6 @@ class GimmickConfigDialog(SheetDialog):
         self.anti_kat_spin.setRange(1, 1000)
         self.anti_kat_spin.setValue(config.anti_kat_ticks)
 
-        # Units live in the box, so the labels lose their "(ms)".
         for spin in (self.bpm_spin, self.restore_bpm_spin, self.red_bpm_spin, self.anti_bpm_spin):
             spin.setSuffix(" BPM")
         for spin in (self.spacing_spin, self.kat_spacing1_spin, self.kat_spacing2_spin,
@@ -875,9 +785,6 @@ class GimmickConfigDialog(SheetDialog):
         self.mirror_kat_check.setText(tr("MainWindow", "Mirror on both sides"))
         self.place_notes_check.setText(tr("MainWindow", "Also place the note"))
 
-        # Each layer is shown the numbers it actually uses. The rest are still
-        # carried through `config()` untouched, so opening one layer's dialog
-        # cannot silently reset the other's structure.
         sheet = self.sheet
         self.caution = QLabel()
         self.shiny_caution = QLabel()
@@ -1083,7 +990,6 @@ class GimmickConfigDialog(SheetDialog):
             "barline note placed on the same snap will fight it for that "
             "line.",
         ))
-        # The fields that clash turn amber, not just the paragraph.
         _barline_config, fake_config = self._configs_for(edited)
         offset = fake_config.fake_slider_offset_ms
         if self.layer_id == "barline":
@@ -1128,7 +1034,6 @@ class GimmickConfigDialog(SheetDialog):
             self.red_bpm_check: default.red_line_bpm is not None,
             self.anti_bpm_check: default.anti_wall_bpm is not None,
         }
-        # A widget this layer never placed has no window of its own.
         for widget, value in values.items():
             if widget.window() is self:
                 widget.setValue(value)
@@ -1148,12 +1053,6 @@ class GimmickConfigDialog(SheetDialog):
             paint_shiny_stack(painter, rect, config)
 
     def accept(self) -> None:
-        # The three Kat spin boxes have no shared range to enforce
-        # distinctness the way a single min/max keeps every other field here
-        # constructible -- so unlike them, this one combination has to be
-        # checked by hand before the dialog is allowed to close, or an
-        # invalid GimmickConfig would reach `_open_gimmick_config` and raise
-        # there instead, with no field left focused to point at the mistake.
         try:
             self.config()
         except GimmickConfigError as error:
@@ -1215,7 +1114,6 @@ class ConvertNotesDialog(SheetDialog):
     the normal case, not a reason to re-save the layer.
     """
 
-    # This layer's own Don/Kat structure, whichever layer that is.
     STRUCTURE = "structure"
     ANTI = "anti"
     HIDDEN = "hidden"
@@ -1229,9 +1127,6 @@ class ConvertNotesDialog(SheetDialog):
                 format_time(round(start_ms)), format_time(round(end_ms))) + ". " + subtitle
         title = tr("MainWindow", "Experimental Conversion") if experimental else tr("MainWindow", "Convert notes")
         super().__init__(title, subtitle, action=tr("MainWindow", "Convert"), rail=False, parent=parent)
-        # Keep SV (owner, 2026-10-09): (timing points, notes, start, end) to
-        # read the chart's own SV from. `experimental` is the whole-map
-        # converter: Keep SV always on, and no hidden anti-barline.
         self._sv_inputs = sv_inputs
         self.experimental = experimental
         self._runs: dict[str, list] = {}
@@ -1247,7 +1142,6 @@ class ConvertNotesDialog(SheetDialog):
         sheet = self.sheet
         self.mode_combo = QComboBox()
         if barline:
-            # Literal tr() calls, one per option -- see AddViewDialog on the gate.
             self.mode_combo.addItem(tr("MainWindow", "Barline notes"), self.STRUCTURE)
             self.mode_combo.addItem(tr("MainWindow", "Anti-barline"), self.ANTI)
             tiles = [
@@ -1288,7 +1182,6 @@ class ConvertNotesDialog(SheetDialog):
         self._show_mode()
         self.resize(1000 if barline else 860, 640 if barline else 560)
 
-    # -- pages ---------------------------------------------------------------
 
     def _show_mode(self, _index: int = 0) -> None:
         keys = {self.mode()}
@@ -1298,7 +1191,6 @@ class ConvertNotesDialog(SheetDialog):
         self.sheet.show_only(keys)
         self._changed()
 
-    # -- Keep SV -------------------------------------------------------------
 
     def _curve_choices(self) -> list[tuple[str, str]]:
         """What a run can be told it is: Generate SV's curves, by its names,
@@ -1372,7 +1264,6 @@ class ConvertNotesDialog(SheetDialog):
             for function, label in choices:
                 combo.addItem(label, function)
             if combo.findData(run.function) < 0:
-                # A fitted "Exp x": its own exponent, as Generate SV writes it.
                 combo.addItem(f"Exp {run.function[3:]}", run.function)
             combo.setCurrentIndex(combo.findData(run.function))
             combo.currentIndexChanged.connect(
@@ -1463,9 +1354,6 @@ class ConvertNotesDialog(SheetDialog):
         section.field(tr("MainWindow", "Don spacing"), self.spacing_spin, tr(
             "MainWindow", "How far from the note each Don bar sits."))
 
-        # Three boxes, three labels, one loop -- but the labels are separate
-        # tr() literals for the same reason every other option list here is:
-        # the catalog is scanned for literals, not built at runtime.
         self.kat_spins = []
         labels = (tr("MainWindow", "Kat spacing 1"), tr("MainWindow", "Kat spacing 2"),
                   tr("MainWindow", "Kat spacing 3"))
@@ -1496,13 +1384,9 @@ class ConvertNotesDialog(SheetDialog):
                        self._hide_note_help(), span=1)
         self.omit_note_barline_check = QCheckBox(tr("MainWindow", "Omit barline at each note"))
         self.omit_note_barline_check.setChecked(config.omit_note_barline)
-        # A shown note's line already omits its barline, so the box only
-        # means something while the note is hidden.
         self.omit_note_barline_check.setEnabled(self.hide_note_check.isChecked())
         self.hide_note_check.toggled.connect(self.omit_note_barline_check.setEnabled)
         section.switch(self.omit_note_barline_check, tr("MainWindow", "The note's own line draws no bar."), span=1)
-        # Per selection, Barline notes only (owner, 2026-10-09). The whole-map
-        # converter keeps SV always, so it shows no switch for it.
         self.keep_sv_check = QCheckBox(tr("MainWindow", "Keep SV"))
         if self._sv_inputs is not None and not self.experimental:
             section.switch(self.keep_sv_check, tr(
@@ -1528,8 +1412,6 @@ class ConvertNotesDialog(SheetDialog):
             "MainWindow", "How far after the note the fake slider sits."))
 
         self.length_spin = QDoubleSpinBox()
-        # The config's own bound, so the box cannot ask for a length
-        # GimmickConfig would reject -- see GimmickConfigDialog.
         self.length_spin.setRange(-100000.0, FAKE_SLIDER_MAX_LENGTH)
         self.length_spin.setDecimals(4)
         self.length_spin.setSingleStep(0.01)
@@ -1586,8 +1468,6 @@ class ConvertNotesDialog(SheetDialog):
             "Wall lines left out for a Don. The slit width is what tells Don from "
             "Kat, since the notes themselves are invisible."))
 
-        # Same shape as the Config dialog's: the chart's own BPM at each wall
-        # line only moves where the bars fall.
         self.anti_bpm_check = QCheckBox(tr("MainWindow", "Custom"))
         self.anti_bpm_check.setChecked(config.anti_wall_bpm is not None)
         self.anti_bpm_spin = QDoubleSpinBox()
@@ -1633,9 +1513,6 @@ class ConvertNotesDialog(SheetDialog):
         section.field(tr("MainWindow", "Wall BPM"), self.hidden_wall_bpm_spin, tr(
             "MainWindow", "The meter-1 red line that makes osu! draw the whole sheet."))
 
-        # The floor is not the SV editor's 0.01: this whole gimmick lives at
-        # about that value and the differences carrying the colour are several
-        # decimals below it. SV_DECIMALS is what makes them typeable at all.
         sv_help = tr(
             "MainWindow",
             "Caution: the three SV values are the gimmick, and they are meant to sit "
@@ -1675,7 +1552,6 @@ class ConvertNotesDialog(SheetDialog):
         spin.setValue(value)
         return spin
 
-    # -- result --------------------------------------------------------------
 
     def mode(self) -> str:
         return self.mode_combo.currentData()
@@ -1735,9 +1611,6 @@ class ConvertNotesDialog(SheetDialog):
         )
 
     def accept(self) -> None:
-        # The three Kat spacings have no shared range to keep them distinct, so
-        # like the Config dialog this one combination is checked before the
-        # dialog closes rather than raising in the caller with nothing focused.
         try:
             self.config()
         except GimmickConfigError as error:
@@ -1781,12 +1654,9 @@ class BarlineFunctionDialog(SheetDialog):
         self.base_timing = base_timing or []
         self.note_times = note_times or set()
         sheet = self.sheet
-        # Rows are sheet fields; set_row_visible finds them by property.
         self._form_layout = None
 
         self.mode_combo = QComboBox()
-        # Literal tr() calls, one per option -- see AddViewDialog on why a dict
-        # lookup here would escape the i18n coverage gate.
         self.mode_combo.addItem(tr("MainWindow", "Every n (ms)"), "ms")
         self.mode_combo.addItem(tr("MainWindow", "Every n snaps"), "snaps")
         for text, data in self._extra_modes():
@@ -1821,11 +1691,6 @@ class BarlineFunctionDialog(SheetDialog):
         where.field(tr("MainWindow", "Snap"), self.snap_combo, tr(
             "MainWindow", "The gridline spacing the snaps are counted in."))
 
-        # Shifts where the walk itself begins -- the first "every n (ms)" line,
-        # or (in snap mode) the anchor `_snap_times` snaps to before it starts
-        # counting divisions. That anchor is what "every n snaps" counts from,
-        # so this is a phase shift of *which* grid lines get chosen, not a
-        # shift of where the chosen ones land.
         self.start_offset_spin = QSpinBox()
         self.start_offset_spin.setRange(-10000, 10000)
         self.start_offset_spin.setSuffix(" ms")
@@ -1835,11 +1700,6 @@ class BarlineFunctionDialog(SheetDialog):
             "Moves where the walk starts counting from. In snap mode this changes which "
             "gridlines are picked, not where the picked ones land."))
 
-        # Shifts every already-selected line by a fixed amount, after the walk
-        # (or the note filter) has picked which milliseconds those are. A
-        # snap-mode run wants this far more often than a starting offset: it
-        # is what puts a red line consistently early or late of the beat
-        # itself rather than of wherever the range happened to start.
         self.snap_offset_spin = QSpinBox()
         self.snap_offset_spin.setRange(-10000, 10000)
         self.snap_offset_spin.setSuffix(" ms")
@@ -1848,22 +1708,12 @@ class BarlineFunctionDialog(SheetDialog):
             "MainWindow",
             "Moves every picked line by the same amount: consistently early or late of the beat."))
 
-        # Off by default: a red line landing on a note's own millisecond resets
-        # SV to 1.0x for that note and restarts measure counting under it, which
-        # is a gimmick in its own right rather than scenery. Available, because
-        # doing it deliberately is a real technique.
         self.allow_on_notes_check = QCheckBox(tr("MainWindow", "Allow on existing notes"))
         self.allow_on_notes_check.setChecked(False)
         self.allow_on_notes_check.toggled.connect(self._update_count)
         where.switch(self.allow_on_notes_check, tr(
             "MainWindow", "Off skips any millisecond that already has a note."))
 
-        # A run of red lines at the chart's own BPM is scenery standing still.
-        # Ramping it across the range is what makes the bars accelerate, and the
-        # growth functions are the SV generator's own (`sv_ease`), so a barline
-        # sweep and an SV sweep shaped "Exp 1.6" mean the same curve.
-        # Literal tr() calls, one per option -- see AddViewDialog on why a dict
-        # lookup here would escape the i18n coverage gate.
         bpm = sheet.add_section("bpm", tr("MainWindow", "BPM"))
         self._bpm_section = bpm
         self.bpm_curve_combo = QComboBox()
@@ -1898,9 +1748,6 @@ class BarlineFunctionDialog(SheetDialog):
         bpm.field(tr("MainWindow", "End BPM"), self.end_bpm_spin, tr(
             "MainWindow", "The last line's BPM."))
 
-        # Same reason as the Red Line tool's Config row: osu! takes meter from
-        # the uninherited point in force, so every line in the run re-bars what
-        # follows it. Seeded from that Config so the two tools agree.
         self.meter_spin = QSpinBox()
         self.meter_spin.setRange(1, 10000)
         self.meter_spin.setValue(int(meter))
@@ -1909,14 +1756,6 @@ class BarlineFunctionDialog(SheetDialog):
             "Beats per bar for each line. osu! reads meter from the red line in force, so every "
             "line in the run re-bars what follows it."))
 
-        # Every uninherited point resets SV to 1.0x, so a run of red lines
-        # silently flattens the chart's scroll speed for its whole length
-        # unless a green line goes down with each one. "Current speed" writes
-        # exactly the SV already in force at each millisecond -- the run then
-        # changes where the bars fall and nothing else, which is what you
-        # almost always want and why it is the default. A typed value drives
-        # the whole run at one speed instead.
-        # Literal tr() calls, one per option -- see AddViewDialog on the gate.
         speed = sheet.add_section("speed", tr("MainWindow", "Speed"))
         self.sv_mode_combo = QComboBox()
         self.sv_mode_combo.addItem(tr("MainWindow", "Current speed"), "current")
@@ -1936,7 +1775,6 @@ class BarlineFunctionDialog(SheetDialog):
         speed.field(tr("MainWindow", "SV multiplier"), self.sv_spin, tr(
             "MainWindow", "The speed every line in the run carries."))
 
-        # The count Generate will write, in the footer where the action is.
         self.count_label = self.summary
         sheet.set_help_default(
             tr("MainWindow", "What Generate writes"),
@@ -1953,7 +1791,6 @@ class BarlineFunctionDialog(SheetDialog):
         self._update_mode()
         self.resize(900, 600)
 
-    # The preview's tick colour: what one line of the run is.
     RUN_COLOR = "#ff5a5a"
 
     def _title(self) -> str:
@@ -1998,11 +1835,6 @@ class BarlineFunctionDialog(SheetDialog):
         set_row_visible(self._form_layout, self.spacing_spin, mode == "ms")
         set_row_visible(self._form_layout, self.snap_count_spin, snaps)
         set_row_visible(self._form_layout, self.snap_combo, snaps)
-        # Starting offset shifts an anchor "notes" mode does not have -- the
-        # chart's own notes are picked by their fixed positions in range, not
-        # walked from one. Snap offset shifts each already-picked line, which
-        # a flat "every n (ms)" run has no separate use for: sliding every
-        # line by the same amount there is just a different starting offset.
         set_row_visible(self._form_layout, self.start_offset_spin, mode != "notes")
         set_row_visible(self._form_layout, self.snap_offset_spin, mode != "ms")
         ramping = str(self.bpm_curve_combo.currentData()) != "none"
@@ -2052,11 +1884,6 @@ class BarlineFunctionDialog(SheetDialog):
         last = round(self.end_ms)
         mode = str(self.mode_combo.currentData())
         if mode == "notes":
-            # The chart's own notes inside the range. Offered only where a
-            # subclass adds the option (FakeSliderFunctionDialog): a run of red
-            # lines has no reason to land on notes, and refuses to by default.
-            # Fixed positions, not a walk -- there is no anchor for a starting
-            # offset to shift, so only the snap offset reaches this mode.
             return sorted(
                 at + snap_offset for at in self.note_times
                 if round(self.start_ms) <= at <= last
@@ -2122,18 +1949,8 @@ class BarlineFunctionDialog(SheetDialog):
             cursor += active_uninherited_at(self.base_timing, cursor).beat_length / divisor
         times: list[int] = []
         index = 0
-        # A pathological beat length would otherwise walk forever; the SV
-        # generator caps its own walk at the same order of magnitude.
         while cursor <= self.end_ms + 0.001 and len(times) < 20001:
             if index % every == 0:
-                # osu_snap_ms, not round: a beat position commits to a whole
-                # millisecond by truncating, same as every other snapped
-                # gridline in the app (time_axis.osu_snap_ms). round()'s
-                # banker's rounding sent adjacent grid lines up or down
-                # depending on which side of a half-millisecond they happened
-                # to fall on -- invisible on an exact-dividing beat length,
-                # but on a real one it made a fixed snap offset land 1ms off
-                # depending on which snap it was relative to.
                 times.append(osu_snap_ms(cursor))
             step = active_uninherited_at(self.base_timing, cursor + 0.001).beat_length / divisor
             if step <= 0:
@@ -2168,16 +1985,10 @@ class FakeSliderFunctionDialog(BarlineFunctionDialog):
             note_times=note_times,
         )
 
-        # Each object kind keeps its own remembered multiplier -- switching
-        # the combo below is a change of *which* object this run builds, not
-        # an edit to either number, so it must not clobber the other kind's
-        # setting the way a single shared value would.
         self._kind_multipliers = {
             "shiny": float(shiny_bpm_multiplier), "regular": float(fake_slider_bpm_multiplier),
         }
 
-        # Literal tr() calls, one per option -- see AddViewDialog on why a dict
-        # lookup here would escape the i18n coverage gate.
         self.object_combo = QComboBox()
         self.object_combo.addItem(tr("MainWindow", "Fake slider"), "regular")
         self.object_combo.addItem(tr("MainWindow", "Shiny"), "shiny")
@@ -2187,14 +1998,6 @@ class FakeSliderFunctionDialog(BarlineFunctionDialog):
         self.shiny_count_spin.setRange(1, 50)
         self.shiny_count_spin.setValue(int(shiny_count))
 
-        # A red line's BPM is also its scroll speed, so retiming a structure's
-        # own governing line is how it gets room to move. For a shiny the SV
-        # written alongside it divides by the same number, so the note travels
-        # at the speed it did before; a fake slider has no such green line to
-        # pay it back with (see the hint below), so this is a plain speed
-        # change there. The named multiples are the ones this is actually used
-        # at; Custom is there because the list can never be complete.
-        # Literal tr() calls, one per option -- see AddViewDialog on the gate.
         self.bpm_multiplier_combo = QComboBox()
         self.bpm_multiplier_combo.addItem(tr("MainWindow", "Current BPM"), 1.0)
         self.bpm_multiplier_combo.addItem(tr("MainWindow", "Half"), 0.5)
@@ -2235,13 +2038,8 @@ class FakeSliderFunctionDialog(BarlineFunctionDialog):
         what.field(tr("MainWindow", "Custom multiplier"), self.bpm_multiplier_spin)
         what.add(self.multiplier_hint, 2)
 
-        # The BPM ramp writes a growing BPM onto each red line; here the red
-        # lines are a structure's own and their BPM is not the mapper's to bend.
         self._bpm_section.hide()
         self._subclass_ready = True
-        # Snaps, not milliseconds. A barline run wants every millisecond it can
-        # get; a run of drawn objects at that density is thousands of sliders
-        # nobody can see past.
         snaps = self.mode_combo.findData("snaps")
         if snaps >= 0:
             self.mode_combo.setCurrentIndex(snaps)
@@ -2254,9 +2052,6 @@ class FakeSliderFunctionDialog(BarlineFunctionDialog):
         return tr("MainWindow", "Generate fake sliders")
 
     def _extra_modes(self) -> list[tuple[str, str]]:
-        # A third rhythm the barline generator has no use for: the chart's own
-        # notes. Turning a run of notes into shiny ones is the same generation
-        # with the beat grid swapped for where the notes actually are.
         return [(tr("MainWindow", "At each note"), "notes")]
 
     def _object_kind_changed(self) -> None:
@@ -2274,10 +2069,6 @@ class FakeSliderFunctionDialog(BarlineFunctionDialog):
 
     def _update_object_mode(self) -> None:
         shiny = self.object_kind() == "shiny"
-        # The combo itself is shown for both kinds now -- a fake slider's own
-        # restore line is retimed the same way a shiny's is. The hint below it
-        # stays shiny-only: it explains the SV compensation that pays the
-        # retime back, and a fake slider has no green line to do that with.
         custom = self.bpm_multiplier_combo.currentData() is None
         set_row_visible(self._form_layout, self.bpm_multiplier_spin, custom)
         set_row_visible(self._form_layout, self.shiny_count_spin, shiny)
@@ -2302,10 +2093,8 @@ class FakeSliderFunctionDialog(BarlineFunctionDialog):
         return float(self.bpm_multiplier_spin.value() if chosen is None else chosen)
 
     def _update_count(self) -> None:
-        # Overrides the barline generator's "N red lines", which is not what
-        # this one writes.
         if not getattr(self, "_subclass_ready", False):
-            return  # still inside the base __init__
+            return
         count = len(self.times())
         self.set_summary(tr("MainWindow", "{0} objects").format(count), bad=count == 0)
         self.action_button.setEnabled(count > 0)
@@ -2343,8 +2132,6 @@ class MultiFakeSliderDialog(SheetDialog):
         section = self.sheet.add_section("run", tr("MainWindow", "Run"))
 
         self.start_spin = QSpinBox()
-        # Negative allowed and asymmetric with End on purpose: a run is
-        # routinely wanted leading into the click as well as following it.
         self.start_spin.setRange(-10000, 10000)
         self.start_spin.setSuffix(" ms")
         self.start_spin.setValue(0)
@@ -2364,8 +2151,6 @@ class MultiFakeSliderDialog(SheetDialog):
         self.resize(460, 300)
 
     def _accept(self) -> None:
-        # Clamped up rather than refused: End below Start is "I want just the
-        # one structure at Start", not a mistake to bounce back to the user.
         if self.end_spin.value() < self.start_spin.value():
             self.end_spin.setValue(self.start_spin.value())
         self.accept()
@@ -2424,11 +2209,6 @@ class TimingLineDialog(SheetDialog):
         self.time_spin.setValue(round(point.time))
         section.field(tr("MainWindow", "Time"), self.time_spin)
 
-        # Beats per bar, which is where this line's barlines fall. Red lines
-        # only: osu! reads meter from the uninherited point in force, so on a
-        # green line the field is written but never counts. The ceiling is
-        # generous on purpose -- anti-barline writes 999 so a line never stamps
-        # a second bar, and clamping that on open would silently rewrite it.
         self.meter_spin = None
         if self.uninherited:
             self.meter_spin = QSpinBox()
@@ -2447,10 +2227,6 @@ class TimingLineDialog(SheetDialog):
             section.field(tr("MainWindow", "SV multiplier"), self.sv_spin, tr(
                 "MainWindow", "Written as a green line on this millisecond, after the red line."))
 
-        # The two effects bits, editable where the line itself is. Both are
-        # things a gimmick has to fix line by line -- a stray bar to hide, a
-        # kiai section a generated line switched off -- and until now the only
-        # way to reach either was a text editor.
         section.break_row()
         self.kiai_check = QCheckBox(tr("MainWindow", "Kiai"))
         self.kiai_check.setChecked(point.kiai)
@@ -2582,14 +2358,7 @@ class SVFunctionPreview(QWidget):
         self.function_id = "linear"
         self.initial_rate = 1.0
         self.final_rate = 1.0
-        # "", "point" or "pair" -- see SVFunctionDialog's mode combo. Oscillation
-        # is the same easing function read as an *amplitude* rather than as a
-        # position, so it belongs here rather than in a second preview widget:
-        # the curve drawn is still exactly what Generate writes.
         self.oscillate = ""
-        # The dialog renders one of these per function button, at button size
-        # and without the endpoint labels -- there is no room for them there,
-        # and the same two numbers on all seven tiles say nothing anyway.
         self.labels = labels
         self.setFixedSize(width, height)
 
@@ -2647,8 +2416,6 @@ class SVFunctionPreview(QWidget):
         dots = []
         for i, rate in enumerate(rates):
             t = i / 19
-            # A flat sweep has no span to normalise against; draw it down the
-            # middle rather than dividing by zero or pinning it to an edge.
             ratio = 0.5 if span < 1e-9 else (rate - low) / span
             dots.append(QPointF(margin + t * width, margin + (1 - ratio) * height))
 
@@ -2695,14 +2462,9 @@ class SVFunctionDialog(SheetDialog):
     """
 
     DEFAULT_POSITION_OFFSET_MS = -5
-    # Square tile, with its graph above the name. The tile *is* the preview now,
-    # so it is worth the room: at the old 78px there was nothing to read.
     TILE_SIZE = 144
     TILE_GRAPH_SIZE = (TILE_SIZE - 16, TILE_SIZE - 34)
 
-    # SV ceiling. Matches TimingLineDialog's own range: a barline gimmick is
-    # routinely driven at speeds an ordinary chart never asks for, and there is
-    # no reason for the two places that type an SV to disagree about the limit.
     MAX_RATE = 100.0
 
     def __init__(
@@ -2720,59 +2482,30 @@ class SVFunctionDialog(SheetDialog):
             title,
             tr("MainWindow", "Range: {0} to {1}").format(format_time(round(start_ms)), format_time(round(end_ms))),
             action=tr("MainWindow", "Generate"), rail=False, restore=False, parent=parent)
-        # Where the dialog's own choices are remembered (`sv_generate/...`):
-        # the offset, the curve, the multipliers, the scroll step. None in
-        # tests and in volume mode, which remembers nothing.
         self._settings = None if volume else settings
         self.action_button.clicked.disconnect()
         self.action_button.clicked.connect(self._accept)
         self.start_ms = start_ms
         self.end_ms = end_ms
-        # Only for the BPM filter's default, and only layer 6 asks for it. The
-        # *base* snapshot rather than the document's own timing for the same
-        # reason BarlineFunctionDialog uses it: by the second placement the
-        # gimmick difficulty is full of 60000 BPM lines, so its own timing is
-        # the worst possible answer to "what BPM are we at".
         self.base_timing = base_timing or []
-        # The Kiai and Sound Volume layer's Volume tool is this same generator
-        # pointed at TimingPoint.volume: same functions, same modes, same
-        # placement. Only the quantity differs -- whole percent in 0..100
-        # instead of a scroll rate -- so it is a flag rather than a second
-        # dialog with three hundred copied lines behind it.
         self.volume = volume
-        # A gimmick SV layer owns exactly one structure's green lines, matched
-        # by millisecond (MainWindow._sv_layer_times). A point generated
-        # anywhere else is invisible in the layer that made it *and* silently
-        # wiped by the next uninherited line, so the two controls that can move
-        # a point off its object are taken away rather than merely defaulted.
         self.gimmick_layer = gimmick_layer
         icon = application_icon()
         if not icon.isNull():
             self.setWindowIcon(icon)
         sheet = self.sheet
-        # Rows are fields on the sheet now; set_row_visible finds them there.
         self._form_layout = None
 
-        # Volume is a whole percent in 0..100 (what the .osu field holds and
-        # what the writer validates), so the same two spin boxes are told to
-        # carry integers rather than a second pair being built beside them.
         low, high = (0.0, 100.0) if volume else (0.01, self.MAX_RATE)
-        # SV_DECIMALS for a rate: -100/beat_length routinely lands on a repeating
-        # decimal (e.g. 1.4286x), and 2 was rounding the prefilled "nearest
-        # green line" value before Generate ever saw it -- so it looked like
-        # the generator wasn't reading the existing line at all.
         step, decimals = (1.0, 0) if volume else (0.01, SV_DECIMALS)
         suffix = "%" if volume else "\u00d7"
 
-        # The result, large, at the top: every value Generate will write.
         self.preview = SVFunctionPreview(420, 170)
         self.preview.setMinimumWidth(0)
         self.preview.setMaximumWidth(16777215)
         self.preview.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         sheet.add_widget(self.preview)
 
-        # Literal tr() calls, one per function -- see AddViewDialog's note on
-        # why a dynamic lookup here would silently escape the i18n gate.
         functions = (
             ("linear", tr("MainWindow", "Linear")),
             ("sin_in", tr("MainWindow", "Sin In")),
@@ -2810,7 +2543,6 @@ class SVFunctionDialog(SheetDialog):
             )
             self._function_group.addButton(button)
             self.function_buttons[function_id] = button
-            # Three across: nine chips are three full rows, where four left Flat alone.
             chip_rows.addWidget(button, index // 3, index % 3)
         curve_help = tr("MainWindow", "How the value moves from initial point to final point.")
         sheet.add_widget(sheet.field(tr("MainWindow", "Curve"), chips, curve_help))
@@ -2845,10 +2577,6 @@ class SVFunctionDialog(SheetDialog):
             self.final_rate_spin,
             tr("MainWindow", "The value at the last point."))
 
-        # A multiplier per end (owner, 2026-10-17): the box opens on the SV
-        # read from the selection times this, so a sweep that is "the same,
-        # 10% faster at the end" is Enter and nothing else. It scales the
-        # *box*, not what Generate writes -- a typed value is what it says.
         self.multiply_initial_check = QCheckBox(tr("MainWindow", "Multiply initial by"))
         self.multiply_final_check = QCheckBox(tr("MainWindow", "Multiply final by"))
         self.initial_factor_spin = QDoubleSpinBox()
@@ -2873,24 +2601,15 @@ class SVFunctionDialog(SheetDialog):
                 "MainWindow", "Open with the final rate already multiplied."), span=1)
             rates.field(tr("MainWindow", "Final factor"), self.final_factor_spin)
 
-        # The exponent behind the "Exp x" chip. The two fixed exp curves are
-        # the shapes that get used most and stay as one click each; this is the
-        # same curve with the number exposed, for a sweep that wants to bend
-        # harder than 1.6 or softer than 1.3. Floored at 1, because below it
-        # the curve bends the other way and the chip would stop being an exp
-        # curve.
         self.exp_spin = QDoubleSpinBox()
         self.exp_spin.setRange(1.0, 10.0)
         self.exp_spin.setDecimals(2)
         self.exp_spin.setSingleStep(0.01)
-        # Before the preview is connected: the rest of the dialog is not built yet.
         self.exp_spin.setValue(
             self._setting_float("exponent", 2.0) if self._setting_bool("remember_exponent", False) else 2.0)
         self.exp_spin.valueChanged.connect(self._update_preview)
         self._exp_field = rates.field(tr("MainWindow", "Exponent"), self.exp_spin, tr(
             "MainWindow", "The x in t^x for the Exp x curve. Floored at 1: below it the curve bends the other way."))
-        # Its own memory, separate from the curve's: a tuned 2.4 survives a
-        # sweep or two on another curve in between.
         self.remember_exp_check = QCheckBox(tr("MainWindow", "Remember last choice"))
         self.remember_exp_check.setChecked(self._setting_bool("remember_exponent", False))
         self._remember_exp_field = None
@@ -2898,14 +2617,6 @@ class SVFunctionDialog(SheetDialog):
             self._remember_exp_field = rates.switch(self.remember_exp_check, tr(
                 "MainWindow", "Open with the exponent used last time."), span=1)
 
-        # Sweep or oscillation. The same growth function drives both: a sweep
-        # eases the rate from Initial to Final, an oscillation eases the
-        # *amplitude* it fans out to either side of Initial, reaching Final at
-        # the last point. Per point opens the fan on every step (the two sides
-        # peak at different widths); per pair opens it once per up/down pair,
-        # so every pair is symmetric about the base.
-        # Literal tr() calls, one per option -- see AddViewDialog's note on why
-        # a dict lookup here would silently escape the i18n coverage gate.
         where = sheet.add_section("where", tr("MainWindow", "Where the points go"))
         self.mode_combo = QComboBox()
         self.mode_combo.addItem(tr("MainWindow", "Sweep"), "")
@@ -2920,8 +2631,6 @@ class SVFunctionDialog(SheetDialog):
         self.mode_combo.setProperty("sheetField", self.mode_combo.parentWidget().property("sheetField"))
 
         self.placement_combo = QComboBox()
-        # Literal tr() calls, one per option -- see AddViewDialog's note on why
-        # a dict lookup here would silently escape the i18n coverage gate.
         self.placement_combo.addItem(tr("MainWindow", "Each note"), "notes")
         self.placement_combo.addItem(tr("MainWindow", "Every snap"), "snaps")
         self.placement_combo.currentIndexChanged.connect(self._update_placement_controls)
@@ -2935,11 +2644,6 @@ class SVFunctionDialog(SheetDialog):
         self.position_offset_spin = QSpinBox()
         self.position_offset_spin.setRange(-5000, 5000)
         self.position_offset_spin.setSuffix(" ms")
-        # An SV point governs what comes after it, so it has to land slightly
-        # before the note it is meant to affect. In a gimmick layer the value
-        # comes from that layer's config, which is also what decides which
-        # milliseconds the layer recognises as its own.
-        # The regular editor remembers it: it is set once and then left alone.
         self.position_offset_spin.setValue(
             self._setting_int("position_offset", self.DEFAULT_POSITION_OFFSET_MS)
             if position_offset is None else int(position_offset)
@@ -2948,8 +2652,6 @@ class SVFunctionDialog(SheetDialog):
             "MainWindow",
             "How far ahead of its note each line sits. An SV point governs what comes after "
             "it, so a note needs its line slightly early."))
-        # Below the offset, not above it: it is hidden for Each note, and
-        # above, the offset box jumped every time Generate at was switched.
         self.snap_combo = QComboBox()
         for divisor in SNAP_DIVISORS:
             self.snap_combo.addItem(f"1/{divisor}", divisor)
@@ -2972,17 +2674,10 @@ class SVFunctionDialog(SheetDialog):
             "MainWindow", "Only matters where a generated point lands on a red line."), span=1)
 
         self.relative_to_final_bpm_check = QCheckBox(tr("MainWindow", "Relative to final BPM"))
-        # Off in a gimmick layer. It multiplies every generated rate by
-        # local_bpm / start_bpm, and a gimmick's local BPM is 60000 against a
-        # chart's 180 -- so a "1.0x to 2.0x" sweep came out in the hundreds and
-        # neither end landed on the number that was typed.
         self.relative_to_final_bpm_check.setChecked(not gimmick_layer and not volume)
         where.switch(self.relative_to_final_bpm_check, tr(
             "MainWindow", "Scales each rate so the scroll speed holds across BPM changes in the range."), span=1)
 
-        # The same compensation against a BPM the mapper names rather than the
-        # one the range starts on: a sweep through a 60000 BPM gimmick run that
-        # should scroll as if it were the song's 180.
         self.relative_to_bpm_check = QCheckBox(tr("MainWindow", "Relative to BPM"))
         self.relative_bpm_spin = QDoubleSpinBox()
         self.relative_bpm_spin.setRange(1.0, 100000.0)
@@ -2997,15 +2692,10 @@ class SVFunctionDialog(SheetDialog):
             self.relative_to_final_bpm_check.setChecked(mode == "final")
             self.relative_to_bpm_check.setChecked(mode == "bpm")
         self.relative_bpm_spin.setEnabled(self.relative_to_bpm_check.isChecked())
-        # Exclusive, but "neither" is allowed, which a QButtonGroup is not.
         self.relative_to_bpm_check.toggled.connect(self._relative_bpm_toggled)
         self.relative_to_final_bpm_check.toggled.connect(
             lambda on: on and self.relative_to_bpm_check.setChecked(False))
         if volume:
-            # Position offset and Omit barline describe an *inserted* point;
-            # the Volume tool edits the timing points already in the range.
-            # Relative to final BPM is a statement about scroll speed, and a
-            # hitsound is as loud as it is whatever the BPM is doing.
             for widget in (self.position_offset_spin, self.omit_barline_check,
                            self.relative_to_final_bpm_check, self.replace_existing_check,
                            self.relative_to_bpm_check, self.relative_bpm_spin):
@@ -3013,32 +2703,20 @@ class SVFunctionDialog(SheetDialog):
 
         self.include_shiny_check = QCheckBox(tr("MainWindow", "Include shiny notes"))
         self.include_shiny_check.setChecked(False)
-        # Layer 6 owns *every* red line -- the chart's own timing, a barline
-        # gimmick's 60000 BPM run, hand-placed lines -- and a sweep across a
-        # dragged range hits all of them indiscriminately. This narrows it to
-        # one BPM range, which is how you drive a single gimmick run without
-        # disturbing the ordinary timing lines interleaved with it.
         self.bpm_filter_check = QCheckBox(tr("MainWindow", "Only red lines at this BPM"))
         self.bpm_filter_check.setChecked(False)
         self.bpm_filter_spin = QDoubleSpinBox()
         self.bpm_filter_spin.setRange(1.0, 1000000.0)
         self.bpm_filter_spin.setDecimals(4)
         self.bpm_filter_spin.setSuffix(" BPM")
-        # The BPM in force where the drag started -- the run you are looking at
-        # is almost always the one you want, so the default costs no typing.
         self.bpm_filter_spin.setValue(
             base_bpm_at(self.base_timing, start_ms) if self.base_timing else 120.0
         )
-        # An inclusive range rather than one exact BPM: an exact match is just
-        # the degenerate case where the two ends are equal.
         self.bpm_filter_max_spin = QDoubleSpinBox()
         self.bpm_filter_max_spin.setRange(1.0, 1000000.0)
         self.bpm_filter_max_spin.setDecimals(4)
         self.bpm_filter_max_spin.setSuffix(" BPM")
         self.bpm_filter_max_spin.setValue(self.bpm_filter_spin.value())
-        # Layer 5's counterpart: two fake sliders can sit on the same
-        # millisecond and differ only in `length` (-0.001 vs -0.0011), which is
-        # how a mapper encodes "these get one SV, those get another".
         self.length_filter_check = QCheckBox(tr("MainWindow", "Only fake sliders with this length"))
         self.length_filter_check.setChecked(False)
         self.length_filter_spin = QDoubleSpinBox()
@@ -3080,8 +2758,6 @@ class SVFunctionDialog(SheetDialog):
         sheet.set_diagram(self.curve, tr("MainWindow", "Curve"))
         self.resize(980, 700)
 
-        # The wheel step, at the header's right (owner, 2026-10-17): 0.01 by
-        # default, and kept once changed.
         self.scroll_step_spin = QDoubleSpinBox()
         self.scroll_step_spin.setRange(0.001, 1.0)
         self.scroll_step_spin.setDecimals(3)
@@ -3102,7 +2778,6 @@ class SVFunctionDialog(SheetDialog):
             saved = self._setting_str("curve", "")
             if saved:
                 self.set_selected_function(saved)
-        # Last, so the boxes they scale and the preview they redraw exist.
         for _name, check, factor, rate in self._factor_pairs:
             if check.isChecked() and not volume:
                 rate.setValue(rate.value() * factor.value())
@@ -3117,7 +2792,6 @@ class SVFunctionDialog(SheetDialog):
 
     CHIP_ICON_SIZE = (30, 20)
 
-    # -- remembered choices ----------------------------------------------------
 
     def _setting_bool(self, key: str, default: bool) -> bool:
         return default if self._settings is None else self._settings.bool_value(f"sv_generate/{key}", default)
@@ -3155,14 +2829,11 @@ class SVFunctionDialog(SheetDialog):
             rate.setValue(rate.value() / previous * value)
 
     def showEvent(self, event) -> None:
-        # Straight into the initial rate, selected, so typing replaces it and
-        # Enter generates: the offset is set once, the rates every time.
         super().showEvent(event)
         self.initial_rate_spin.setFocus(Qt.OtherFocusReason)
         self.initial_rate_spin.selectAll()
 
     def done(self, result: int) -> None:
-        # Cancel keeps the switches too: they are preferences, not this sweep.
         self._remember("remember_curve", self.remember_curve_check.isChecked())
         self._remember("replace_existing", self.replace_existing_check.isChecked())
         self._remember("remember_exponent", self.remember_exp_check.isChecked())
@@ -3239,8 +2910,6 @@ class SVFunctionDialog(SheetDialog):
     def set_selected_function(self, function_id: str) -> None:
         button = self.function_buttons.get(function_id)
         if button is None and function_id.startswith("exp") and function_id != "true_exp":
-            # A typed exponent comes back as its own id; put the number back in
-            # the box and light the tile it belongs to.
             try:
                 self.exp_spin.setValue(float(function_id[3:]))
             except ValueError:
@@ -3260,7 +2929,6 @@ class SVFunctionDialog(SheetDialog):
         for key, button in self.function_buttons.items():
             button.setIcon(QIcon(self._curve_pixmap(self._resolved_function(key), self.CHIP_ICON_SIZE, 1.6)))
         self.preview.set_function(self.selected_function())
-        # Flat never reaches the final rate, so the box would only mislead.
         self.final_rate_spin.setEnabled(not self.function_buttons["flat"].isChecked())
         self._exp_field.setVisible(self.function_buttons["exp_x"].isChecked())
         if self._remember_exp_field is not None:
@@ -3312,9 +2980,6 @@ class SVFunctionDialog(SheetDialog):
         set_row_visible(self._form_layout, self.length_filter_max_spin, visible)
 
     def _accept(self) -> None:
-        # Clamped up rather than refused, same reasoning as
-        # MultiFakeSliderDialog._accept: "to" below "from" is "I only meant
-        # the one BPM at from", not a mistake worth bouncing back to the user.
         if self.bpm_filter_max_spin.value() < self.bpm_filter_spin.value():
             self.bpm_filter_max_spin.setValue(self.bpm_filter_spin.value())
         if self.length_filter_max_spin.value() < self.length_filter_spin.value():
@@ -3327,9 +2992,6 @@ class SVFunctionDialog(SheetDialog):
             "final_rate": self.final_rate_spin.value(),
             "placement": str(self.placement_combo.currentData()),
             "snap_divisor": int(self.snap_combo.currentData()),
-            # Zero in volume mode, not merely hidden: the Volume tool edits
-            # the timing points already in the range, so there is nothing to
-            # offset and no path may act as though there were.
             "position_offset": 0 if self.volume else self.position_offset_spin.value(),
             "omit_barline": self.omit_barline_check.isChecked(),
             "relative_to_final_bpm": self.relative_to_final_bpm_check.isChecked(),
@@ -3340,10 +3002,6 @@ class SVFunctionDialog(SheetDialog):
             "function": self.selected_function(),
             "oscillate": str(self.mode_combo.currentData()),
             "include_shiny": self.include_shiny_check.isChecked(),
-            # One key rather than a flag and a value: None *is* "no filter",
-            # so no consumer can read the BPM interval without first having
-            # checked whether it applies. The value is a (low, high) tuple,
-            # inclusive at both ends -- an exact single BPM is just low == high.
             "only_red_line_bpm": (
                 (self.bpm_filter_spin.value(), self.bpm_filter_max_spin.value())
                 if self.bpm_filter_check.isChecked() else None

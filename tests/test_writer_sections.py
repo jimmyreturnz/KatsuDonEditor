@@ -44,7 +44,6 @@ class WriterMutationTests(unittest.TestCase):
                 kept.append(line)
         return kept
 
-    # -- SV generation ----------------------------------------------------
 
     def test_generated_sv_sweep_survives_a_write(self):
         """The shape an easing-function generator produces in M4."""
@@ -78,7 +77,6 @@ class WriterMutationTests(unittest.TestCase):
         self.assertTrue(all(p.uninherited for p in reparsed.timing_points))
         self.assertEqual(len(reparsed.timing_points), 2)
 
-    # -- barline gimmick --------------------------------------------------
 
     def test_barline_gimmick_cluster_survives(self):
         """Don gets t+/-2, kat gets t+/-2,4,6, exactly as specified for M5."""
@@ -101,7 +99,6 @@ class WriterMutationTests(unittest.TestCase):
         self.assertEqual(len(clustered), 6, "kat at 2000 ms should get six barline points")
         self.assertTrue(all(not p.kiai for p in clustered), "omit-barline must not read as kiai")
 
-        # The gimmick must not disturb anything it does not own.
         self.assertIn('0,0,"bg.jpg",0,0', self.untouched_sections(destination))
 
     def test_invisible_note_extreme_bpm(self):
@@ -111,7 +108,6 @@ class WriterMutationTests(unittest.TestCase):
         written = next(p for p in reparsed.timing_points if p.time == 3000 and p.uninherited)
         self.assertAlmostEqual(written.beat_length, 0.0001)
 
-    # -- note editing -----------------------------------------------------
 
     def test_adding_a_fake_slider(self):
         fake = HitObject.from_line("256,192,8000,2,12,L|624:192,643,-0.0001")
@@ -142,7 +138,6 @@ class WriterMutationTests(unittest.TestCase):
         times = [n.time for n in reparsed.hit_objects]
         self.assertEqual(times, sorted(times))
 
-    # -- passthrough ------------------------------------------------------
 
     def test_unrelated_sections_survive_heavy_mutation(self):
         source_text = (self.directory / "full_v14.osu").read_bytes().decode(self.document.encoding)

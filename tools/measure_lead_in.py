@@ -19,8 +19,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from audio import rate_render  # noqa: E402
-from audio.audio_engine import CHANNELS, SAMPLE_RATE, frame_for_ms  # noqa: E402
+from audio import rate_render
+from audio.audio_engine import CHANNELS, SAMPLE_RATE, frame_for_ms
 
 
 def decode(path: Path) -> array.array:
@@ -45,8 +45,6 @@ def main() -> None:
         written = Path(rate_render.lead_in_to_file(original.tobytes(), ms, str(Path(folder) / "out"), suffix))
         back = decode(written)
     expected = frame_for_ms(ms)
-    # The first loud stretch of music, then the shift that matches it best,
-    # searched 20ms either side of the expected one.
     start = next(i for i in range(len(original) // CHANNELS) if abs(original[i * CHANNELS]) > 2000)
     window = SAMPLE_RATE // 4
     reference = envelope(original, start, window)

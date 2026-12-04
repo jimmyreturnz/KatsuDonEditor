@@ -30,10 +30,10 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, __file__.rsplit("tools", 1)[0])
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication
 
-from chart.time_axis import resnap_time  # noqa: E402
-from ui import gui  # noqa: E402
+from chart.time_axis import resnap_time
+from ui import gui
 
 
 def measure(app, path: Path, trials: int) -> None:

@@ -40,8 +40,6 @@ class SnapGridExtremeBpmTests(unittest.TestCase):
         ]
         view._timing_times = [point.time for point in view.timing_points]
         view.snap_divisor = divisor
-        # Deliberately off the timing point: a playhead sitting exactly on one
-        # divides zero by the beat length and misses both hazards.
         view.current_time = 2000.0
         pixmap = QPixmap(800, 200)
         painter = QPainter(pixmap)
@@ -146,7 +144,6 @@ class BarlineGimmickTests(unittest.TestCase):
 
     def _visible(self, view) -> list[float]:
         times = view.barline_times(*view.visible_time_range())
-        # One line per pixel column at most, so the widget's width is the ceiling.
         self.assertLessEqual(len(times), view.width() + 4)
         self.assertEqual(len(times), len(set(times)))
         return [t for t in times if -1.0 <= view.x_for_time(t) <= view.width() + 1.0]
@@ -171,8 +168,6 @@ class BarlineGimmickTests(unittest.TestCase):
         view.resize(800, 200)
         view.timing_points = [
             TimingPoint(time=0.0, beat_length=500.0),
-            # 120000 BPM, held for 200ms, with a green line slowing the scroll
-            # so its measures spread out instead of blurring past.
             TimingPoint(time=10000.0, beat_length=0.5),
             TimingPoint(time=10000.0, beat_length=-2000.0, uninherited_flag=0),
             TimingPoint(time=10200.0, beat_length=500.0),
@@ -186,15 +181,12 @@ class BarlineGimmickTests(unittest.TestCase):
 
     def test_an_ordinary_map_still_gets_its_barlines(self):
         view = gui.GameplayViewerView()
-        # Wide enough to reach 2s either side at the preview's real scale
-        # (pixels per beat follow the height, ~0.63 px/ms here).
         view.resize(3000, 200)
         view.timing_points = [TimingPoint(time=0.0, beat_length=500.0)]
         view.beat_points = list(view.timing_points)
         view._beat_times = [0.0]
         view._rebuild_velocities()
         view.current_time = 2000.0
-        # 500ms beat, meter 4 -> a barline every 2000ms.
         self.assertEqual(view.barline_times(0.0, 5000.0), [0.0, 2000.0, 4000.0])
 
 

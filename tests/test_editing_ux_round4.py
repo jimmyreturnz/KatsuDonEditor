@@ -88,7 +88,6 @@ class WindowTestCase(unittest.TestCase):
         return next(f for f in self.window._editor_views if f.view_type == "sv").sv_view
 
 
-# -- Fancy Arranger: applied notes stay where they were shown -----------------
 
 
 class FancyArrangerApplyTests(WindowTestCase):
@@ -116,7 +115,7 @@ class FancyArrangerApplyTests(WindowTestCase):
     def test_applied_notes_stay_when_the_preview_runs_again(self):
         key, shown = self._prepare("text")
         self.window.apply_selection()
-        self.window.update_preview()  # what the next click schedules
+        self.window.update_preview()
         self.assertEqual(self.window.applied_positions[key], shown)
         self.assertEqual(self.window.canvas.positions[key], shown)
 
@@ -157,7 +156,6 @@ class FancyArrangerApplyTests(WindowTestCase):
         self._assert_on_playfield(keys)
 
 
-# -- effective SV per timestamp ---------------------------------------------
 
 
 class SVSeriesTests(unittest.TestCase):
@@ -168,8 +166,8 @@ class SVSeriesTests(unittest.TestCase):
 
     def test_a_green_line_on_a_red_line_wins(self):
         view = self._view([
-            TimingPoint(time=1000.0, beat_length=400.0),                        # 150 BPM, resets SV
-            TimingPoint(time=1000.0, beat_length=-50.0, uninherited_flag=0),    # 2.00x on top of it
+            TimingPoint(time=1000.0, beat_length=400.0),
+            TimingPoint(time=1000.0, beat_length=-50.0, uninherited_flag=0),
         ])
         self.assertEqual(view.sv_series(), [(1000.0, 2.0)])
 
@@ -193,7 +191,6 @@ class SVSeriesTests(unittest.TestCase):
         self.assertEqual([time_ms for time_ms, _sv in view.sv_series()], [1000.0, 2000.0, 3000.0])
 
 
-# -- autoscale ---------------------------------------------------------------
 
 
 class AutoscaleTests(unittest.TestCase):
@@ -386,7 +383,6 @@ class SVGraphPaintTests(WindowTestCase):
         view.grab()
 
 
-# -- paste snapping ----------------------------------------------------------
 
 
 class PasteSnapTests(WindowTestCase):
@@ -397,9 +393,6 @@ class PasteSnapTests(WindowTestCase):
         view.selected = {n.original_index for n in self.state.document.hit_objects if n.time == 1000}
         self.window.copy_selection()
 
-        # Playhead parked off-grid, the way audio playback leaves it. The
-        # fixture's last section starts at 6000 with a 400ms beat, so 1/4
-        # snaps land every 100ms.
         view.current_time = 30037.0
         self.window.paste_clipboard()
 
@@ -419,7 +412,6 @@ class PasteSnapTests(WindowTestCase):
         self.window.paste_clipboard()
 
         pasted = max(self.state.document.timing_points, key=lambda p: p.uid)
-        # The snap, then the preset Position offset ahead of it.
         lead = self.window.settings.int_value("sv_generate/position_offset", -5)
         self.assertEqual(pasted.time, 30000.0 + lead)
 
@@ -439,7 +431,6 @@ class PasteSnapTests(WindowTestCase):
         self.assertIn(30500, times)
 
 
-# -- SV rubber-band selection ------------------------------------------------
 
 
 class SVRangeSelectionTests(WindowTestCase):
@@ -456,7 +447,6 @@ class SVRangeSelectionTests(WindowTestCase):
         inherited = [p for p in view.timing_points if not p.uninherited]
         self.assertGreaterEqual(len(inherited), 2)
 
-        # Start well clear of any point so the press begins a range drag.
         _press(view, view.x_for_time(500.0))
         _move(view, view.x_for_time(5000.0))
         _release(view, view.x_for_time(5000.0))
@@ -602,7 +592,6 @@ class ChartDeselectTests(WindowTestCase):
         self.assertAlmostEqual(moved.time, 1600, delta=125)
 
 
-# -- kiai preservation -------------------------------------------------------
 
 
 class KiaiPreservationTests(WindowTestCase):
@@ -648,7 +637,6 @@ class KiaiPreservationTests(WindowTestCase):
         self.assertTrue(added.kiai)
 
 
-# -- spinner extent ----------------------------------------------------------
 
 
 class SpinnerExtentTests(WindowTestCase):
@@ -671,7 +659,6 @@ class SpinnerExtentTests(WindowTestCase):
         view.grab()
 
 
-# -- renamed tools -----------------------------------------------------------
 
 
 class ToolNameTests(WindowTestCase):
@@ -709,7 +696,6 @@ class ToolNameTranslationTests(unittest.TestCase):
             i18n.install_translator(_APP, English())
 
 
-# -- language restart prompt -------------------------------------------------
 
 
 class LanguageRestartTests(unittest.TestCase):
@@ -740,9 +726,6 @@ class LanguageRestartTests(unittest.TestCase):
             return bool(self.values.get(key, default))
 
         def int_value(self, key, default=0):
-            # The Audio page reads volumes and the hitsound offset through
-            # this; without it, building the dialog raises before any of
-            # these tests reach what they are actually about.
             try:
                 return int(float(self.values.get(key, default)))
             except (TypeError, ValueError):
@@ -860,7 +843,7 @@ class LanguageRestartTests(unittest.TestCase):
                 return 0
 
             def clickedButton(self):
-                return None  # neither button
+                return None
 
         original = self.module.QMessageBox
         self.module.QMessageBox = FakeMessageBox
@@ -872,7 +855,6 @@ class LanguageRestartTests(unittest.TestCase):
         dialog.deleteLater()
 
 
-# -- function mode: prefill and exact endpoints ------------------------------
 
 
 class FunctionPrefillTests(WindowTestCase):
@@ -891,9 +873,6 @@ class FunctionPrefillTests(WindowTestCase):
         original = gui.SVFunctionDialog
         gui.SVFunctionDialog = FakeDialog
         try:
-            # The fixture is 0.75x from 2000 and 2.00x from 4000. Read at the
-            # range's first and last objects (2500, the spinner at 5000), not
-            # its edges: an object is what the sweep writes onto.
             self.window._open_sv_function_dialog(self.path, 2500.0, 5500.0)
         finally:
             gui.SVFunctionDialog = original
@@ -920,9 +899,7 @@ class FunctionChooserTests(unittest.TestCase):
         dialog = gui.SVFunctionDialog(1000.0, 2000.0)
         expected = {
             "linear", "sin_in", "sin_out", "exp1.3", "exp1.6", "true_exp", "sin",
-            # The same exp curve with its exponent typed rather than fixed.
             "exp_x",
-            # One SV across the range (owner, 2026-10-18).
             "flat",
         }
         self.assertEqual(set(dialog.function_buttons), expected)
@@ -1100,7 +1077,6 @@ class FunctionEndpointTests(WindowTestCase):
         normalised progress by the *drag* duration -- so the last point stopped
         short of the requested final rate."""
         before_ids = {p.uid for p in self.state.document.timing_points}
-        # Notes exist at 1000..3500; the drag deliberately ends at 5000.
         self.window._generate_sv(self.path, 1000.0, 5000.0, self._params())
         generated = sorted(
             (p for p in self.state.document.timing_points if p.uid not in before_ids),
@@ -1124,7 +1100,6 @@ class FunctionEndpointTests(WindowTestCase):
 
     def test_a_single_generated_point_takes_the_initial_rate(self):
         before_ids = {p.uid for p in self.state.document.timing_points}
-        # Exactly one note (5000) inside this range.
         self.window._generate_sv(self.path, 4500.0, 5500.0, self._params())
         generated = [p for p in self.state.document.timing_points if p.uid not in before_ids]
         self.assertEqual(len(generated), 1)

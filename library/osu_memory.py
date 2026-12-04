@@ -35,7 +35,6 @@ def dotnet_string(read, address: int) -> str:
 
 
 def pointer(read, address: int) -> int:
-    # osu!stable is a 32-bit process.
     return int.from_bytes(read(address, 4), "little")
 
 
@@ -72,7 +71,6 @@ class OsuProcess:
         self.pid = _osu_pid()
         if self.pid is None:
             raise OsuNotFound("osu! is not running.")
-        # PROCESS_VM_READ | PROCESS_QUERY_INFORMATION
         self._handle = kernel.OpenProcess(0x0010 | 0x0400, False, self.pid)
         if not self._handle:
             raise OsuNotFound("osu! is running, but Windows would not let it be read.")
@@ -106,8 +104,6 @@ class OsuProcess:
 
         region = Region()
         address = 0
-        # JIT code lives in executable pages; scanning only those is the
-        # difference between a second and most of a minute.
         executable = {0x10, 0x20, 0x40, 0x80}
         while address < 0x7FFF0000 and self._kernel.VirtualQueryEx(
                 self._handle, address, ctypes.byref(region), ctypes.sizeof(region)):
@@ -144,7 +140,7 @@ def _osu_pid() -> int | None:
     kernel.Process32FirstW.argtypes = (wintypes.HANDLE, ctypes.POINTER(Entry))
     kernel.Process32NextW.argtypes = (wintypes.HANDLE, ctypes.POINTER(Entry))
     kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
-    snapshot = kernel.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    snapshot = kernel.CreateToolhelp32Snapshot(0x2, 0)
     entry = Entry()
     entry.dwSize = ctypes.sizeof(Entry)
     try:
@@ -159,8 +155,6 @@ def _osu_pid() -> int | None:
 
 
 _process: OsuProcess | None = None
-# The Rate Changer polls from a worker thread while the Mappack Creator asks
-# from the GUI one: without this, both could start the one-second scan.
 _lock = threading.Lock()
 
 
@@ -178,7 +172,6 @@ def current_difficulty() -> tuple[str, str]:
 
 
 if __name__ == "__main__":
-    # A fake 32-bit heap: Base, its pointer chain, and two .NET strings.
     memory = bytearray(0x400)
 
     def put(at: int, value: int) -> None:

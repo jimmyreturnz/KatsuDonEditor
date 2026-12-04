@@ -73,7 +73,7 @@ def mania_objects(document, keys: int, style: str, binding: str, left_handed: bo
                   beat_ms: float, finisher_single: bool, samples: dict[str, str]) -> list[HitObject]:
     points = sorted_by_time(document.timing_points)
     reds = [p for p in points if p.uninherited and p.beat_length > 0]
-    entries = []  # (note, hold end or None)
+    entries = []
     for note in sorted(document.hit_objects, key=lambda n: n.time):
         if note.is_circle:
             entries.append((note, None))
@@ -86,21 +86,16 @@ def mania_objects(document, keys: int, style: str, binding: str, left_handed: bo
          for n, end in entries],
         beat_ms, style, binding, left_handed)
     objects: list[HitObject] = []
-    busy = {}  # column -> last millisecond it is occupied through
+    busy = {}
     for (note, end), lit in zip(entries, halves):
         columns = [0] if keys == 1 else [half - 1 for half in lit]
         sounds = autoplay.hitsound_keys(note) or ("normal",)
         volume = _sample_volume(note)
         for index, column in enumerate(columns):
-            # ponytail: a note landing on a column still held (or a second
-            # object on the same millisecond, a shiny stack) is dropped rather
-            # than re-routed to a free column.
             if note.time <= busy.get(column, -1):
                 continue
             busy[column] = end if end is not None else note.time
             sample = samples[sounds[min(index, len(sounds) - 1)]]
-            # No file: the note keeps its whistle/clap/finish for the
-            # player's own skin to voice.
             bits = 0 if sample else note.hit_sound
             x = int((column + 0.5) * 512 / keys)
             if end is None:
@@ -115,7 +110,7 @@ def mania_timing(points, chart_beat: float) -> list:
     at `chart_beat`; green lines only where kiai or volume changes."""
     out = []
     red = None
-    state = None  # (kiai, volume) in force
+    state = None
     for point in sorted_by_time(points):
         if point.uninherited and point.beat_length > 0:
             red = point
@@ -127,7 +122,7 @@ def mania_timing(points, chart_beat: float) -> list:
         green.effects = point.effects & EFFECT_KIAI
         green.set_sv(red.beat_length / chart_beat)
         if not out[-1].uninherited and out[-1].time == green.time:
-            out.pop()  # a red's own green, overridden by the map's on that millisecond
+            out.pop()
         out.append(green)
         state = (point.kiai, point.volume)
     return out

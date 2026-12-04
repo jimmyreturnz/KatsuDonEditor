@@ -8,7 +8,6 @@ from chart.taiko_to_mania import convert, place_samples
 from osu_io import metadata
 from osu_io.parser import parse_osu
 
-# 200 BPM for 3s, a 400 BPM second, then 200 again: 200 is the chart BPM.
 HEAD = """osu file format v14
 
 [General]
@@ -54,7 +53,6 @@ def converted(objects: str, **options):
         return parse_osu(out), out.read_text(encoding="utf-8")
 
 
-# ddkk at 1/4 of 300ms, then a kat finisher.
 KDDK = "".join(f"256,192,{t},1,{hs},0:0:0:0:\n" for t, hs in
                ((0, 0), (75, 0), (150, 8), (225, 8), (1200, 12)))
 
@@ -67,7 +65,7 @@ class ColumnTests(unittest.TestCase):
                   (225, True, False), (1200, True, True)]
         expected = [h for halves in autoplay.note_halves(source, 300.0, autoplay.FULL_ALT) for h in halves]
         self.assertEqual([c for _t, c in notes], expected)
-        self.assertEqual(len(document.hit_objects), 6)  # the finisher is two
+        self.assertEqual(len(document.hit_objects), 6)
 
     def test_finisher_single_is_one_object(self):
         document, _ = converted(KDDK, finisher_single=True)
@@ -106,26 +104,23 @@ class ColumnTests(unittest.TestCase):
     def test_a_note_without_a_file_keeps_its_hitsound_for_the_players_skin(self):
         document, _ = converted(KDDK, samples={"normal": "", "clap": "", "whistle": "", "finish": ""})
         self.assertEqual(document.hit_objects[0].hit_sample, "0:0:0:0:")
-        self.assertIn(8, {n.hit_sound for n in document.hit_objects})  # the kat's clap
+        self.assertIn(8, {n.hit_sound for n in document.hit_objects})
 
     def test_drumroll_is_a_hold_and_a_fake_slider_is_gone(self):
         document, _ = converted(
-            "256,192,0,2,0,L|330:192,1,70\n"          # half a beat at 1.0x: 150ms
+            "256,192,0,2,0,L|330:192,1,70\n"
             "256,192,500,2,0,L|330:192,1,-0.0001\n")
         self.assertEqual(len(document.hit_objects), 1)
         hold = document.hit_objects[0]
         self.assertTrue(hold.is_hold)
         self.assertEqual(hold.end_time, 150)
-        self.assertIn(hold.x * 4 // 512, (1, 2))  # a don column
+        self.assertIn(hold.x * 4 // 512, (1, 2))
 
 
 class TimingTests(unittest.TestCase):
     def test_scroll_is_normalised_to_the_chart_bpm(self):
         document, text = converted(KDDK)
         greens = {p.time: p.sv_multiplier for p in document.timing_points if not p.uninherited}
-        # Red lines at 0 / 3000 / 4000 get 1.0 / 0.5 / 1.0; the taiko SV at
-        # 1000 is gone; kiai at 2000 and volume at 3500 stay, at their
-        # section's SV.
         self.assertEqual(greens, {0: 1.0, 2000: 1.0, 3000: 0.5, 3500: 0.5, 4000: 1.0})
         kiai = [p.time for p in document.timing_points if p.kiai]
         self.assertEqual(kiai, [2000])

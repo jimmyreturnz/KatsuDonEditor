@@ -55,10 +55,6 @@ from ui.settings_widgets import (
 )
 
 
-# Each page's tile in the sidebar, the way System Settings tells its panes
-# apart at a glance. Audio and the two greys are theme keys, so they follow
-# the theme; the other three are fixed, like a chart colour, because a tile
-# that changes colour with the theme stops being the thing you look for.
 NAV_TINTS = {
     "general": "#7d8794",
     "audio": "#ff66aa",
@@ -121,13 +117,11 @@ class SettingsDialog(QDialog):
         self.setObjectName("settingsDialog")
         self.setWindowTitle(self.tr("Settings"))
         self.resize(960, 660)
-        # Small enough to fit a short laptop screen once the pages scroll.
         self.setMinimumSize(640, 380)
         self._shortcut_editors: dict[str, QKeySequenceEdit] = {}
         self._update_check: object | None = None
         self._build_ui()
         self._load_current_values()
-        # A switch loaded off emits nothing, so its rows are set here.
         for row in self._hitsound_rows:
             row.setEnabled(self.hitsounds_enabled.isChecked())
         self._fit_to_screen()
@@ -160,9 +154,6 @@ class SettingsDialog(QDialog):
         the Shortcuts table scrolls on its own and a table inside a scrolling
         column is two scroll bars fighting.
         """
-        # First, before any widget exists: set after the build it restyles
-        # all ~560 of them a second time, 180ms -> 285ms to open (measured
-        # 2026-10-11).
         self.setStyleSheet(SETTINGS_STYLE)
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -210,8 +201,6 @@ class SettingsDialog(QDialog):
             self.pages.addWidget(build(title_text))
             self._page_ids.append(page_id)
         self._paint_nav_icons()
-        # The tiles carry theme colours, and the theme is picked live on the
-        # Appearance page; repainted once the window has switched to it.
         self.theme_combo.currentIndexChanged.connect(lambda _index: QTimer.singleShot(0, self._paint_nav_icons))
         self.nav.currentRowChanged.connect(self.pages.setCurrentIndex)
         self.nav.setCurrentRow(0)
@@ -246,7 +235,6 @@ class SettingsDialog(QDialog):
         return {
             "general": self.tr("General"),
             "audio": self.tr("Audio"),
-            # Theme, skin and how the timeline is drawn: more than the skin.
             "skin": self.tr("Appearance"),
             "language": self.tr("Language"),
             "shortcuts": self.tr("Shortcuts"),
@@ -304,7 +292,6 @@ class SettingsDialog(QDialog):
     @staticmethod
     def _beside(main: QWidget, side: QWidget, width: int = 280) -> QWidget:
         row = QWidget()
-        # Named so it is not painted by the window's `QWidget { background }`.
         row.setObjectName("settingsControl")
         layout = QHBoxLayout(row)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -346,8 +333,6 @@ class SettingsDialog(QDialog):
         return page
 
     def _check_for_updates(self) -> None:
-        # Held so the worker is not garbage collected while it is running.
-        # The main window owns the restart: it asks about unsaved work and quits.
         restart = getattr(self.parent(), "restart_into_update", None)
         self._update_check = updater.check_now(self, self.settings, restart)
 
@@ -362,11 +347,6 @@ class SettingsDialog(QDialog):
         volume_row = hits.row(self.tr("Hitsound volume"), self._volume_row(self.hitsound_volume),
                               scrub=self.hitsound_volume)
         self.hitsound_offset_ms = QSpinBox()
-        # A trim against the music, not a latency any more. The notes are mixed
-        # into the music stream (`audio_engine.HitsoundMixer`), so they already
-        # carry exactly the device latency the music does and Music offset
-        # below covers both. Kept, and kept negative-capable, because this is
-        # the physical world and somebody will want to nudge it.
         self.hitsound_offset_ms.setRange(-500, 500)
         self.hitsound_offset_ms.setSuffix(" ms")
         offset_row = hits.row(self.tr("Hitsound offset (ms)"), _control_width(self.hitsound_offset_ms, 120),
@@ -375,7 +355,6 @@ class SettingsDialog(QDialog):
                                   "latency is already covered by Music offset below, because the "
                                   "notes leave through the same output as the song."
                               ))
-        # Nothing to set for sounds that are off; still saved as they stand.
         self._hitsound_rows = (volume_row, offset_row)
         for row in self._hitsound_rows:
             self.hitsounds_enabled.toggled.connect(row.setEnabled)
@@ -385,12 +364,6 @@ class SettingsDialog(QDialog):
         self.music_volume.setRange(0, 100)
         self.music_volume.setSuffix("%")
         music.row(self.tr("Music volume"), self._volume_row(self.music_volume), scrub=self.music_volume)
-        # **This** is the device latency, and now the only setting that is.
-        # Both the music and the notes leave through one sink, so one number
-        # covers both -- the hitsound offset above is a trim between them
-        # rather than a second latency. Ships at zero: the right value is a
-        # property of the user's device, not something to guess, which is what
-        # the Calibrate button is for.
         self.output_offset_ms = QSpinBox()
         self.output_offset_ms.setRange(-500, 500)
         self.output_offset_ms.setSuffix(" ms")
@@ -405,7 +378,6 @@ class SettingsDialog(QDialog):
                   ), scrub=self.output_offset_ms)
 
         interface = page.group(self.tr("Interface"))
-        # Some players hate it (owner, 2026-10-23).
         self.page_click_enabled = QCheckBox(self.tr("Tab switch sound"))
         interface.switch(self.page_click_enabled, self.tr("The click when you change page."))
         return page
@@ -435,10 +407,6 @@ class SettingsDialog(QDialog):
         look.wide(theme_note)
 
         skin = page.group(self.tr("Gameplay preview"))
-        # Skins live beside the songs folder the user already chose, so this
-        # asks for nothing new. Only folders carrying taiko note art are
-        # offered -- an osu! install collects dozens of skins for other modes,
-        # and listing those would be a menu of choices that change nothing.
         self.skin_combo = QComboBox()
         self.skin_combo.addItem(self.tr("Built-in"), "")
         root = skins_root(self.settings.string_value("library/songs_folder", ""))
@@ -449,12 +417,9 @@ class SettingsDialog(QDialog):
             "osu! skins in the gameplay preview. Anything a skin does not "
             "provide falls back to the built-in drawing."
         ))
-        # The song list's preview, under the art. Live, so the size can be
-        # picked by eye against the pane it is in.
         self.song_select_preview, self.song_select_preview_value, preview_row = self._percent_slider(50, 75, 5)
         skin.row(self.tr("Song select preview size"), preview_row)
 
-        # The notes under the slider show what the number looks like.
         timeline = page.group(self.tr("Editor timeline"))
         self.note_opacity, self.note_opacity_value, opacity_row = self._percent_slider(NOTE_OPACITY_MIN_PERCENT, 100)
         timeline.row(self.tr("Note opacity"), opacity_row, self.tr(
@@ -466,9 +431,6 @@ class SettingsDialog(QDialog):
         self.note_opacity_preview = _NoteOpacityPreview(self.note_opacity, self.skin_combo)
         timeline.wide(self.note_opacity_preview)
 
-        # MainWindow listens to these while they move, so the Editor and
-        # Gimmick pages show what the number looks like and cancelling puts
-        # the saved value back.
         backdrop = page.group(self.tr("Editor background"))
         self.background_opacity, self.background_opacity_value, backdrop_row = self._percent_slider(0, 100)
         backdrop.row(self.tr("Background opacity"), backdrop_row, self.tr(
@@ -534,8 +496,6 @@ class SettingsDialog(QDialog):
         heading = QLabel(title)
         heading.setObjectName("pageTitle")
         top.addWidget(heading)
-        # Forty-odd actions across the tool rows of every layer: finding one
-        # by name (or finding what Ctrl+R does) beats scrolling for it.
         self.shortcut_search = QLineEdit()
         self.shortcut_search.setObjectName("shortcutSearch")
         self.shortcut_search.setPlaceholderText(self.tr("Find an action or a key"))
@@ -547,7 +507,6 @@ class SettingsDialog(QDialog):
 
         cards = _Page("")
         self._shortcut_syncs: list = []
-        # (group, [(row, label, editor)]) per category, for the filter.
         self._shortcut_groups: list[tuple[_Group, list[tuple[QFrame, str, QKeySequenceEdit]]]] = []
         for definition in self.shortcuts.definitions.values():
             if not self._shortcut_groups or self._shortcut_groups[-1][0].category != definition.category:
@@ -557,8 +516,6 @@ class SettingsDialog(QDialog):
             group, rows = self._shortcut_groups[-1]
             editor = QKeySequenceEdit()
             editor.setProperty("action_id", definition.action_id)
-            # One chord per action, as osu! binds them; a second key press
-            # replaces the first instead of starting a two-step sequence.
             editor.setMaximumSequenceLength(1)
             editor.setClearButtonEnabled(True)
             editor.setFixedWidth(170)
@@ -571,14 +528,12 @@ class SettingsDialog(QDialog):
             reset.setAccessibleName(reset.toolTip())
             reset.clicked.connect(
                 lambda _checked=False, e=editor, d=definition.default: e.setKeySequence(QKeySequence(d)))
-            # Space held while hidden, so the chips stay in one column.
             policy = reset.sizePolicy()
             policy.setRetainSizeWhenHidden(True)
             reset.setSizePolicy(policy)
             def sync_reset(_sequence=None, e=editor, r=reset, d=definition.default) -> None:
                 r.setVisible(normalize_sequence(e.keySequence()) != normalize_sequence(d))
             editor.keySequenceChanged.connect(sync_reset)
-            # Loading an empty binding over an empty editor emits nothing.
             self._shortcut_syncs.append(sync_reset)
             editor.keySequenceChanged.connect(lambda _sequence: self._validate())
             label = self.tr(definition.label)
@@ -734,12 +689,10 @@ class SettingsDialog(QDialog):
 
     def apply(self) -> bool:
         if not self._validate():
-            # The clash is named on the Shortcuts page, so show it.
             self.nav.setCurrentRow(self._page_ids.index("shortcuts"))
             return False
         previous_language = self.settings.string_value("language/current", "en")
         selected_language = str(self.language_combo.currentData())
-        # Already showing: the main window switches it live as it is picked.
         selected_theme = str(self.theme_combo.currentData())
         self.settings.set_value(theme.SETTING, selected_theme)
         self.settings.set_value("general/confirm_overwrite", self.confirm_overwrite.isChecked())

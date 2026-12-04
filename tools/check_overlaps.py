@@ -69,7 +69,6 @@ def problems(root: QWidget) -> list[str]:
         bounds = widget.rect()
         for child in children:
             geometry = child.geometry()
-            # A pixel of slack: rounded borders and focus rims sit on the edge.
             if geometry.right() > bounds.right() + 1 or geometry.left() < bounds.left() - 1:
                 found.append(f"spills {geometry.right() - bounds.right()}px: {describe(child)} in {describe(widget)}")
         for index, first in enumerate(children):
@@ -120,7 +119,6 @@ def main() -> int:
     def check(where: str) -> None:
         settle(app)
         for problem in problems(window):
-            # Report each problem once, under the first place it showed up.
             seen.setdefault(problem, where)
             if shots is not None and seen[problem] == where:
                 window.grab().save(str(shots / f"overlap_{len(seen):02d}.png"))

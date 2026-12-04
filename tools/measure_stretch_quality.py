@@ -27,19 +27,17 @@ import time
 
 sys.path.insert(0, __file__.rsplit("tools", 1)[0])
 
-from PySide6.QtCore import QUrl, QTimer  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
-from PySide6.QtMultimedia import QAudioDecoder, QAudioFormat  # noqa: E402
+from PySide6.QtCore import QUrl, QTimer
+from PySide6.QtWidgets import QApplication
+from PySide6.QtMultimedia import QAudioDecoder, QAudioFormat
 
-import os  # noqa: E402
+import os
 
-from audio import audio_engine  # noqa: E402
-from audio.audio_engine import (  # noqa: E402
+from audio import audio_engine
+from audio.audio_engine import (
     CHANNELS, SAMPLE_RATE, TimeStretcher, downmix_to_mono,
 )
 
-# For sweeping the search cost against these numbers without editing the
-# module: TAIKO_CORRELATION_STEP=2 TAIKO_SEARCH_STEP=4 python tools/measure_stretch_quality.py ...
 if os.environ.get("TAIKO_CORRELATION_STEP"):
     audio_engine.CORRELATION_STEP = int(os.environ["TAIKO_CORRELATION_STEP"])
 if os.environ.get("TAIKO_SEARCH_STEP"):
@@ -58,9 +56,6 @@ def decode(path: str, app: QApplication) -> array.array:
     decoder.finished.connect(app.quit)
     decoder.setSource(QUrl.fromLocalFile(path))
     decoder.start()
-    # A timer of its own, stopped after: a bare singleShot outlives this call
-    # and quits a *later* decode's loop mid-file, which read as a rate whose
-    # notes could not be measured.
     timeout = QTimer()
     timeout.setSingleShot(True)
     timeout.timeout.connect(app.quit)
@@ -91,11 +86,6 @@ def warble(frames: array.array, window: int = 256) -> float:
     return math.sqrt(variance) / mean
 
 
-# Deliberately inharmonic. A single sine is the case WSOLA is best at -- the
-# splice search can always find a whole period to land on -- so it scores well
-# no matter how the stretch is tuned. Three partials that share no common
-# period cannot all be aligned by one offset, and the ones that miss beat
-# against each other. That beating is the artifact being hunted.
 CHORD_HZ = (220.0, 311.1, 466.2)
 
 
@@ -110,15 +100,6 @@ def tone(seconds: float, partials=CHORD_HZ, amplitude: int = 9000) -> array.arra
     return out
 
 
-# A kick every half second over a quiet pad. The metrics above it are all
-# measured on *stationary* signals, which is the one case WSOLA is best at --
-# they score the shipped build at its ceiling (tonality 0.999, warble at the
-# source's own 0.150, click 1.00) at every rate, and they scored CORRELATION_STEP
-# = 2 as "no change" because they could not have seen one. What a listener
-# actually hears at 0.25x is a drum hit coming out two, three or four times:
-# stretching 4x means re-emitting the same source region four times, and when
-# that region holds an attack, the attack repeats. Loud transients against a
-# quiet bed is exactly the contrast a tone has none of.
 PERCUSSIVE_PERIOD_MS = 500.0
 
 
@@ -224,8 +205,6 @@ def main() -> None:
     path = sys.argv[1]
     rates = [float(sys.argv[2])] if len(sys.argv) > 2 else [0.75, 0.5, 0.25]
     music = decode(path, app)
-    # A slice from a minute in: intros are often quiet, and a quiet excerpt
-    # flatters every one of these numbers.
     start = min(len(music) // 2, SAMPLE_RATE * CHANNELS * 60)
     music = music[start:start + SAMPLE_RATE * CHANNELS * 12]
     chord = tone(8.0)
@@ -248,8 +227,6 @@ def main() -> None:
         chord_out, _ = run(chord, rate, 3.0)
         pure_out, _ = run(pure, rate, 3.0)
         drums_out, _ = run(drums, rate, 12.0)
-        # On the tone, not the music: a clipped master already contains steps
-        # near full scale, so the ratio there is swamped and says nothing.
         click = max_step(pure_out) / max(1, max_step(pure))
         repeats = extra_attacks(drums_out, PERCUSSIVE_PERIOD_MS / rate)
         print(f"{rate:>6} {tonality(pure_out):>9.3f} {warble(chord_out):>8.3f} "

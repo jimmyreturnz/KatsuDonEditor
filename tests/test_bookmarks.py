@@ -21,8 +21,6 @@ class BookmarkTests(WindowTestCase):
         super().setUp()
         self.bar = self.window.timing_bar
         self.bar.set_duration(100000)
-        # The layout sizes the bar on the first event pass; a resize() here
-        # would be undone by it mid-click.
         QApplication.processEvents()
 
     def _bookmarks(self):

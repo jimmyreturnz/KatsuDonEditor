@@ -26,27 +26,19 @@ FULL_ALT, SEMI_ALT, SINGLE_TAP, ROLL, DDKK = "full", "semi", "single", "roll", "
 STYLES = (FULL_ALT, SEMI_ALT, SINGLE_TAP, ROLL, DDKK)
 BINDINGS = ("1234", "1324", "4231")
 
-# Semi alt: groups of this many notes after a rest always start dominant,
-# and this share of the shorter ones do (owner: "80% full alt, 20% single
-# tap, longer than 5 notes more than likely started with dominant hand").
 SEMI_RESET_LENGTH = 5
 SEMI_RESET_SHARE = 0.2
 
-# Physical key positions, left to right.
 _LEFT_KAT, _LEFT_DON, _RIGHT_DON, _RIGHT_KAT = range(4)
 
 
 def _semi_resets(time_ms: float) -> bool:
-    # A hash of the note's own time rather than a random draw, so the preview
-    # shows the same hands every frame and every time the map is opened.
     return (int(time_ms) * 2654435761) % 2**32 < SEMI_RESET_SHARE * 2**32
 
 
 def _groups(notes, beat_ms: float) -> list[list]:
     groups: list[list] = []
     for note in notes:
-        # Half a beat or more apart is a rest; a hair under counts, since a
-        # snapped millisecond is truncated (`osu_snap_ms`).
         if groups and note[0] - groups[-1][-1][0] < beat_ms / 2 - 1:
             groups[-1].append(note)
         else:
@@ -98,7 +90,6 @@ def note_halves(notes, beat_ms: float, style: str, binding: str = "1234",
     sorted by time. A finisher hits both halves of its colour."""
     groups = _groups(notes, beat_ms)
     if style == DDKK:
-        # d on 2 then 3, k on 1 then 4; mirrored for the left hand.
         cycles = {False: (3, 2), True: (4, 1)} if left_handed else {False: (2, 3), True: (1, 4)}
         halves = []
         for group in groups:
@@ -123,22 +114,11 @@ def note_halves(notes, beat_ms: float, style: str, binding: str = "1234",
 
 
 
-# -- hitsounds -------------------------------------------------------------
-#
-# Which sample a note asks for. **Circles only.** A drumroll -- which is what
-# every fake slider and every shiny note is -- a spinner, and a timing point
-# are all silent as objects. A *real* drumroll's ticks are not (owner,
-# 2026-10-10): `hitsound_schedule` voices each one as a don, the way the
-# autoplay hits it; a fake slider has no duration and so no ticks. That
-# single rule is the whole of "play them wherever normal chart notes exist, never for fake sliders or barlines", and it needs no
-# special case for the gimmick layers: the hittable note a Don/Kat fake slider
-# or a barline note writes *is* an ordinary circle in the chart, and the player
-# really does hit it, so silencing it would make playback lie about the map.
 HITSOUND_SAMPLES = {
-    "normal": "taiko-normal-hitnormal.wav",   # don
-    "clap": "taiko-normal-hitclap.wav",       # kat
-    "finish": "taiko-normal-hitfinish.wav",   # big don
-    "whistle": "taiko-normal-hitwhistle.wav", # big kat
+    "normal": "taiko-normal-hitnormal.wav",
+    "clap": "taiko-normal-hitclap.wav",
+    "finish": "taiko-normal-hitfinish.wav",
+    "whistle": "taiko-normal-hitwhistle.wav",
 }
 
 

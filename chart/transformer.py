@@ -123,7 +123,6 @@ def available_transformations() -> tuple[str, ...]:
     )
 
 
-# -------------------- timing-aware taiko transformation --------------------
 
 def _taiko(indexes: list[int], p: dict[str, Any]) -> PositionMap:
     """Arrange notes in fixed musical-time rows.
@@ -349,7 +348,6 @@ def _timing_point_values(item: Any) -> tuple[float, float, bool]:
         ) from error
 
 
-# -------------------- common chunk and geometry helpers --------------------
 
 def _chunks(indexes, size, function, back_and_forth=False):
     output = {}
@@ -434,8 +432,6 @@ def _text(indexes: list[int], p: dict[str, Any]) -> PositionMap:
     text_size = min(100.0, max(20.0, float(p.get("text_size", 90.0)))) / 100.0
     auto_arrange = bool(p.get("auto_arrange", True))
 
-    # This is intentionally the operating-system general font. Exo 2 is not
-    # involved in generated text geometry.
     requested_family=str(p.get("font_family","")).strip()
     font=QFont(requested_family) if requested_family else QFontDatabase.systemFont(QFontDatabase.GeneralFont)
     font.setPointSizeF(160.0)
@@ -458,9 +454,6 @@ def _text(indexes: list[int], p: dict[str, Any]) -> PositionMap:
     line_height = max(1.0, metrics.height())
 
     if auto_arrange:
-        # Estimate a balanced wrapped block whose aspect ratio approaches the
-        # usable osu! playfield. QTextLayout performs the actual Unicode-safe
-        # wrapping, so Japanese and Thai clusters are not split manually.
         estimated_lines = max(
             1,
             round(math.sqrt(natural_width / (line_height * available_ratio))),
@@ -879,8 +872,6 @@ def _pinwheel(indexes: list[int], p: dict[str, Any], chunk_number: int = 0) -> P
 
     output: PositionMap = {}
 
-    # Closed inner ring. The final point approaches the first point without
-    # duplicating it, preserving one unique coordinate assignment per note.
     for order, index in enumerate(circle_indexes):
         angle = rotation + math.tau * order / max(1, circle_count)
         x = center_x + inner_circle_radius * math.cos(angle)
@@ -890,9 +881,6 @@ def _pinwheel(indexes: list[int], p: dict[str, Any], chunk_number: int = 0) -> P
             _round(min(PLAYFIELD_HEIGHT, max(0.0, y))),
         )
 
-    # Remaining notes form the organic curved blades from the outside edge of
-    # the center ring. If the ring is larger than Inner Radius, blades begin at
-    # the ring radius so they do not visibly start inside it.
     blade_start_radius = max(inner_radius, inner_circle_radius if circle_count else inner_radius)
     blade_notes = [[] for _ in range(num_blades)]
     for order, index in enumerate(blade_indexes):

@@ -15,11 +15,8 @@ import struct
 from dataclasses import dataclass
 from pathlib import Path
 
-# The star-rating pairs changed from (int, double) to (int, float) here.
 FLOAT_STARS_VERSION = 20250107
-# Before this, every beatmap entry carried its own byte size first.
 NO_ENTRY_SIZE_VERSION = 20191106
-# Difficulty values became singles (they were bytes) and star ratings appeared.
 SINGLE_DIFFICULTY_VERSION = 20140609
 TAIKO = 1
 
@@ -69,8 +66,8 @@ def read(path: Path) -> dict[tuple[str, str], DbBeatmap]:
     data = Path(path).read_bytes()
     unpack = struct.unpack_from
     version = unpack("<i", data, 0)[0]
-    at = 4 + 4 + 1 + 8          # version, folder count, account unlocked, unlock date
-    at = _string_end(data, at)[1]  # player name
+    at = 4 + 4 + 1 + 8
+    at = _string_end(data, at)[1]
     count = unpack("<i", data, at)[0]
     at += 4
     pair_size = 10 if version >= FLOAT_STARS_VERSION else 14
@@ -81,14 +78,14 @@ def read(path: Path) -> dict[tuple[str, str], DbBeatmap]:
     for _ in range(count):
         if has_entry_size:
             at += 4
-        for _field in range(7):  # artist, artist unicode, title, title unicode, creator, version, audio
+        for _field in range(7):
             at = _string_end(data, at)[1]
         start, at = _string_end(data, at)
         md5 = data[start:at].decode("utf-8", errors="replace")
         start, at = _string_end(data, at)
         osu_file = data[start:at].decode("utf-8", errors="replace")
-        at += 1 + 2 + 2 + 2 + 8  # ranked status, circles, sliders, spinners, modified
-        at += difficulty_size + 8  # AR CS HP OD, slider velocity
+        at += 1 + 2 + 2 + 2 + 8
+        at += difficulty_size + 8
         taiko_stars = None
         if single:
             for mode in range(4):
@@ -96,26 +93,25 @@ def read(path: Path) -> dict[tuple[str, str], DbBeatmap]:
                 at += 4
                 if mode == TAIKO:
                     for _pair in range(pairs):
-                        # 0x08, int mods, 0x0c/0x0d, float/double stars
                         if unpack("<i", data, at + 1)[0] == 0:
                             taiko_stars = unpack("<f" if pair_size == 10 else "<d", data, at + 6)[0]
                         at += pair_size
                 else:
                     at += pairs * pair_size
-        at += 4 + 4 + 4  # drain time, total time, preview time
-        at += 4 + unpack("<i", data, at)[0] * 17  # timing points: double, double, bool
-        at += 4 + 4 + 4 + 4 + 2 + 4 + 1  # ids, grades, local offset, stack leniency, mode
-        at = _string_end(data, at)[1]  # source
-        at = _string_end(data, at)[1]  # tags
-        at += 2  # online offset
-        at = _string_end(data, at)[1]  # title font
-        at += 1 + 8 + 1  # unplayed, last played, osz2
+        at += 4 + 4 + 4
+        at += 4 + unpack("<i", data, at)[0] * 17
+        at += 4 + 4 + 4 + 4 + 2 + 4 + 1
+        at = _string_end(data, at)[1]
+        at = _string_end(data, at)[1]
+        at += 2
+        at = _string_end(data, at)[1]
+        at += 1 + 8 + 1
         start, at = _string_end(data, at)
         folder = data[start:at].decode("utf-8", errors="replace")
-        at += 8 + 5  # last checked, five option flags
+        at += 8 + 5
         if not single:
             at += 2
-        at += 4 + 1  # last modification, mania scroll speed
+        at += 4 + 1
         beatmaps[(folder.lower(), osu_file.lower())] = DbBeatmap(md5, taiko_stars)
     return beatmaps
 

@@ -290,7 +290,6 @@ class ApplyTests(unittest.TestCase):
         real_copy = updater.shutil.copy2
 
         def failing_copy(source, target):
-            # Mid-way: RELEASE_NOTES.md is already in, _internal not reached yet.
             if Path(source).name == updater.EXE_NAME:
                 raise OSError("disk full")
             return real_copy(source, target)

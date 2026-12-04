@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from library import osu_memory  # noqa: E402
+from library import osu_memory
 
 started = time.perf_counter()
 process = osu_memory.OsuProcess()

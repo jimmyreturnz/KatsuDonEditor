@@ -17,16 +17,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator
 
-# 3: taiko entries carry background, BPM range, note count and length.
-# 4: and the audio file and PreviewTime, for the song select's preview. An
-# older cache is dropped, so the first scan after upgrading reads every chart
-# again.
 CACHE_VERSION = 4
 TAIKO_MODE = "1"
 
-# Header keys we index. Everything else in [General]/[Metadata] is ignored.
-# The Unicode pair is what osu! stores the song's own-language metadata in;
-# the plain pair is the romanized one.
 _WANTED = {
     "Mode": "mode",
     "Artist": "artist",
@@ -39,13 +32,8 @@ _WANTED = {
     "AudioFilename": "audio",
     "PreviewTime": "preview",
 }
-# Cache entry layout after [mtime, size]: keeps the JSON compact and maps
-# straight onto TaikoDifficulty's fields (mode excepted, which only decides
-# whether an entry becomes one).
 _FIELD_ORDER = ("mode", "artist", "artist_unicode", "title", "title_unicode", "version", "creator", "tags")
-# What the song list's detail pane shows, read from the rest of a taiko file.
 _DETAIL_ORDER = ("background", "bpm_min", "bpm_max", "notes", "length_ms", "audio", "preview")
-# First section that can never hold one of the above; the file is huge past it.
 _STOP_SECTIONS = {"[Events]", "[TimingPoints]", "[HitObjects]", "[Colours]", "[Difficulty]"}
 
 
@@ -59,15 +47,11 @@ class TaikoDifficulty:
     version: str
     creator: str
     tags: str
-    # Defaults, so an entry from a header-only source (and every existing
-    # caller) still builds; the song list shows a dash for what is unknown.
     background: str = ""
     bpm_min: float = 0.0
     bpm_max: float = 0.0
     notes: int = 0
     length_ms: int = 0
-    # The song select's preview: the audio file and osu!'s PreviewTime in ms,
-    # as written ("-1", or empty from an older entry, means none was set).
     audio: str = ""
     preview: str = ""
 
@@ -145,9 +129,6 @@ def read_header(path: Path) -> dict[str, str] | None:
                     if stripped in _STOP_SECTIONS and fields["mode"] != TAIKO_MODE:
                         break
                     if stripped == "[HitObjects]":
-                        # The last section, and nearly all of the file: taken
-                        # in one read and only its ends parsed. Line by line it
-                        # was 14.5M calls and most of a 16s warm scan.
                         _read_hit_objects(fields, handle.read())
                         break
                     section = stripped
@@ -280,7 +261,6 @@ def most_common_bpm(path: Path) -> float | None:
                 if stripped.startswith("[") and stripped.endswith("]"):
                     section = stripped
                     if section == "[HitObjects]":
-                        # Only its last object matters: one read, not a loop.
                         objects = [row for row in handle.read().splitlines() if row.strip()]
                         objects = objects[:next((i for i, row in enumerate(objects) if row.startswith("[")),
                                                 len(objects))]
@@ -348,9 +328,6 @@ def scan(root: Path, cache: dict[str, list]) -> Iterator[TaikoDifficulty | None]
     was listed and stat'ed before, which was 2.4s of a 2.7s warm scan over
     24,698 files; the 6,871 folders' stats are 0.36s (2026-11-04).
     """
-    # ponytail: a .osu rewritten in place does not move its folder's time, so
-    # its new header shows after Reload song (`reload_folder`, which never
-    # trusts the cache), a Rescan, or the folder's next change.
     root = Path(root)
     folders = getattr(cache, "folders", None)
     prefix = os.path.join(str(root), "")
@@ -378,8 +355,6 @@ def scan(root: Path, cache: dict[str, list]) -> Iterator[TaikoDifficulty | None]
                      + [header[name] for name in _FIELD_ORDER]
                      + [header[name] for name in _DETAIL_ORDER])
             cache[key] = entry
-        # entry[2] is the mode; everything after it lines up with
-        # TaikoDifficulty's fields: _FIELD_ORDER, then _DETAIL_ORDER.
         yield TaikoDifficulty(path, *entry[3:]) if entry[2] == TAIKO_MODE else None
 
     try:
@@ -399,8 +374,6 @@ def scan(root: Path, cache: dict[str, list]) -> Iterator[TaikoDifficulty | None]
         name = str(folder)
         walked.add(name)
         try:
-            # The folder's own stat: the copy Windows lists with the parent
-            # lags it (taiko-rs measured as much).
             modified = os.stat(name).st_mtime_ns
         except OSError:
             continue
@@ -428,10 +401,6 @@ def songs_from_cache(cache: dict[str, list], root: Path) -> Iterator[TaikoDiffic
     verification walk begins. Entries are filtered by `root` because the cache
     outlives a change of songs folder.
     """
-    # A string prefix, not `root in Path(key).parents`: that walked and
-    # case-folded every ancestor of 15,290 cached paths, about a third of a
-    # second of every launch (measured 2026-10-11). normcase is the same
-    # case-insensitive comparison Windows paths make.
     prefix = os.path.join(os.path.normcase(str(Path(root))), "")
     for key, entry in cache.items():
         if entry[2] != TAIKO_MODE:

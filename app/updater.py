@@ -43,13 +43,9 @@ LOGGER = logging.getLogger(__name__)
 
 RELEASES_API = "https://api.github.com/repos/jimmyreturnz/KatsuDonEditor/releases/latest"
 RELEASE_PAGE = "https://github.com/jimmyreturnz/KatsuDonEditor/releases/latest"
-# The patch note as the repo has it now. A release's body is copied once, when
-# it is published, so a note fixed afterwards in docs/releases/ never reached
-# the dialog (owner, 2026-10-24).
 NOTES_URL = "https://raw.githubusercontent.com/jimmyreturnz/KatsuDonEditor/main/docs/releases/{tag}.md"
 PORTABLE_ASSET = "KatsuDonEditor-Windows-x64.zip"
 CHECKSUM_ASSET = "SHA256SUMS.txt"
-# GitHub answers an API request without a User-Agent with 403.
 USER_AGENT = "KatsuDonEditor-Updater"
 TIMEOUT_SECONDS = 10
 
@@ -57,10 +53,6 @@ SETTING_CHECK_ON_STARTUP = "updates/check_on_startup"
 SETTING_SKIPPED_TAG = "updates/skipped_tag"
 
 EXE_NAME = "KatsuDonEditor.exe"
-# The exe's name before the rename (v3.5.9 and earlier). Those installs
-# update from the TaikoFancyArranger-Windows-x64.zip the release still
-# ships, which carries the new exe under this name too, so their shortcuts
-# keep working; apply_update keeps that copy current from then on.
 LEGACY_EXE_NAME = "TaikoFancyArranger.exe"
 STAGING_FOLDER = "_update"
 OLD_FOLDER = "_old"
@@ -68,9 +60,6 @@ FAILURE_MARKER = "_update_failed.txt"
 APPLY_FLAG = "--apply-update"
 
 
-# --------------------------------------------------------------------------
-# Version
-# --------------------------------------------------------------------------
 
 def local_version() -> str:
     """The VERSION file bundled next to the executable, or "" if unreadable."""
@@ -100,15 +89,11 @@ def is_newer(remote: str, local: str) -> bool:
     """Numeric comparison, so 3.10.0 beats 3.9.0 where a string compare would not."""
     right, left = version_tuple(remote), version_tuple(local)
     if not right or not left:
-        # An unreadable version on either side is not grounds for prompting.
         return False
     width = max(len(right), len(left))
     return right + (0,) * (width - len(right)) > left + (0,) * (width - len(left))
 
 
-# --------------------------------------------------------------------------
-# Release lookup
-# --------------------------------------------------------------------------
 
 @dataclass(frozen=True, slots=True)
 class ReleaseInfo:
@@ -191,9 +176,6 @@ def check_for_update(current: str | None = None, opener=urllib.request.urlopen) 
     return release if is_newer(release.tag, current if current is not None else local_version()) else None
 
 
-# --------------------------------------------------------------------------
-# Download and verification
-# --------------------------------------------------------------------------
 
 def expected_digest(checksums: str, filename: str) -> str | None:
     """Pull one "<hex>  <name>" line out of a SHA256SUMS.txt body."""
@@ -273,8 +255,6 @@ def stage_update(release: ReleaseInfo, progress=None, opener=urllib.request.urlo
         shutil.rmtree(staging, ignore_errors=True)
         try:
             staging.mkdir(parents=True)
-            # extractall sanitises absolute paths and .. members itself, so the
-            # archive cannot reach outside staging.
             with zipfile.ZipFile(archive) as bundle:
                 bundle.extractall(staging)
         except PermissionError as error:
@@ -315,7 +295,6 @@ def wait_for_exit(pid: int, timeout: float = 30.0) -> bool:
     from ctypes import wintypes
 
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    # Without restype a 64-bit HANDLE is truncated to a C int.
     kernel32.OpenProcess.restype = wintypes.HANDLE
     kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
     kernel32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
@@ -374,15 +353,10 @@ def apply_update(staging: Path, folder: Path, pid: int, wait=wait_for_exit) -> N
                 shutil.copy2(source, target)
         legacy = folder / LEGACY_EXE_NAME
         if legacy.exists() and not (staging / LEGACY_EXE_NAME).exists():
-            # Left behind by the bridge, and what the old Start Menu shortcut
-            # and any pinned taskbar icon still start: a stale one would run
-            # the previous version's code.
             touched.append(LEGACY_EXE_NAME)
             _retry(os.replace, legacy, old / LEGACY_EXE_NAME)
             shutil.copy2(staging / EXE_NAME, legacy)
     except OSError:
-        # Only what was reached: an entry not yet processed is still the old
-        # one, and deleting it here would be the update destroying the app.
         for name in touched:
             target = folder / name
             if (old / name).exists():
@@ -424,7 +398,6 @@ def cleanup_leftovers(folder: Path | None = None) -> str:
     """
     folder = application_folder() if folder is None else folder
     if folder.name == STAGING_FOLDER:
-        # Someone started the staged exe by hand; do not delete it from under itself.
         return ""
     shutil.rmtree(folder / STAGING_FOLDER, ignore_errors=True)
     shutil.rmtree(folder / OLD_FOLDER, ignore_errors=True)
@@ -437,14 +410,11 @@ def cleanup_leftovers(folder: Path | None = None) -> str:
     return message
 
 
-# --------------------------------------------------------------------------
-# Qt layer
-# --------------------------------------------------------------------------
 
-from PySide6.QtCore import QThread, QUrl, Qt, Signal  # noqa: E402
-from PySide6.QtGui import QDesktopServices  # noqa: E402
-from ui.smooth_scroll import smooth  # noqa: E402
-from PySide6.QtWidgets import (  # noqa: E402
+from PySide6.QtCore import QThread, QUrl, Qt, Signal
+from PySide6.QtGui import QDesktopServices
+from ui.smooth_scroll import smooth
+from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QHBoxLayout,
@@ -456,7 +426,7 @@ from PySide6.QtWidgets import (  # noqa: E402
     QVBoxLayout,
 )
 
-from app.i18n import tr  # noqa: E402
+from app.i18n import tr
 
 
 class CheckThread(QThread):
@@ -467,9 +437,9 @@ class CheckThread(QThread):
     must not be the same message to the user.
     """
 
-    result = Signal(object, bool)  # ReleaseInfo | None, reachable
+    result = Signal(object, bool)
 
-    def run(self) -> None:  # noqa: D102
+    def run(self) -> None:
         release = fetch_latest_release()
         if release is None:
             self.result.emit(None, False)
@@ -477,7 +447,6 @@ class CheckThread(QThread):
         if not is_newer(release.tag, local_version()):
             self.result.emit(None, True)
             return
-        # Here, off the GUI thread, so the dialog opens on the newest text.
         self.result.emit(with_latest_notes(release), True)
 
 
@@ -485,13 +454,13 @@ class DownloadThread(QThread):
     """Download + checksum + stage, off the GUI thread."""
 
     progressed = Signal(int)
-    finished_with = Signal(object, str)  # Path | None, error message
+    finished_with = Signal(object, str)
 
     def __init__(self, release: ReleaseInfo, parent=None) -> None:
         super().__init__(parent)
         self._release = release
 
-    def run(self) -> None:  # noqa: D102
+    def run(self) -> None:
         try:
             self.finished_with.emit(stage_update(self._release, self.progressed.emit), "")
         except (UpdateError, urllib.error.URLError, OSError, zipfile.BadZipFile) as error:
@@ -508,8 +477,6 @@ class UpdateDialog(QDialog):
     release page is offered.
     """
 
-    # QDialog.Rejected is 0 and Accepted is 1; a third code says "skip this
-    # version" without a fourth signal.
     SKIPPED = 2
 
     def __init__(self, release: ReleaseInfo, current: str, parent=None, restart=None) -> None:
@@ -519,8 +486,6 @@ class UpdateDialog(QDialog):
         self._staging: Path | None = None
         self._download: DownloadThread | None = None
         self.setWindowTitle(tr("MainWindow", "Update available"))
-        # main() sets the app-wide window icon from application_icon(); reusing
-        # it here avoids importing gui, which imports this module.
         icon = QApplication.windowIcon()
         if not icon.isNull():
             self.setWindowIcon(icon)
@@ -535,8 +500,6 @@ class UpdateDialog(QDialog):
         notes = QTextEdit()
         notes.setReadOnly(True)
         smooth(notes)
-        # Rendered: the notes are Markdown, and as plain text every bold lead
-        # read as a pair of asterisks.
         notes.setMarkdown(release.notes or tr("MainWindow", "No release notes were published."))
         layout.addWidget(notes, 1)
 
@@ -567,7 +530,6 @@ class UpdateDialog(QDialog):
                 "MainWindow", "Running from source: update with git pull, or get the build from the release page.")))
 
     def _open_release_page(self) -> None:
-        # html_url comes straight from the API response; hand the OS only https.
         if self._release.page_url.lower().startswith("https://"):
             QDesktopServices.openUrl(QUrl(self._release.page_url))
 
@@ -587,7 +549,6 @@ class UpdateDialog(QDialog):
 
     def _start_download(self) -> None:
         if self._staging is not None:
-            # Already staged; the user stayed for unsaved work and is retrying.
             self._hand_over()
             return
         self.download_button.setEnabled(False)
@@ -628,8 +589,6 @@ class UpdateDialog(QDialog):
         if self._restart(self._staging):
             self.accept()
             return
-        # The user chose to stay for unsaved work. The build stays staged, so
-        # the button now restarts without downloading again.
         self.download_button.setEnabled(True)
 
 

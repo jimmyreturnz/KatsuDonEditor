@@ -47,7 +47,7 @@ class TsTranslator(QTranslator):
                 if translated:
                     self._messages[(context, source)] = translated
 
-    def isEmpty(self) -> bool:  # noqa: N802 - Qt virtual method name
+    def isEmpty(self) -> bool:
         return not self._messages
 
     def translate(self, context, source_text, disambiguation=None, n=-1):

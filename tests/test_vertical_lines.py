@@ -40,9 +40,6 @@ class VerticalLinesTests(unittest.TestCase):
                             painter.drawLines([QLine(x, y0, x, y1) for x in xs])
                         expected = _paint(lines, antialiased)
                         got = _paint(lambda painter: draw_vertical_lines(painter, pen, xs, y0, y1), antialiased)
-                        # Equal, but for 1/255 where an antialiased 2px line
-                        # at x=0 is clipped by the device edge: the two clip
-                        # paths round that column differently.
                         a, b = bytes(got.constBits()), bytes(expected.constBits())
                         self.assertLessEqual(max(abs(x - y) for x, y in zip(a, b)), 1)
                         if not antialiased:

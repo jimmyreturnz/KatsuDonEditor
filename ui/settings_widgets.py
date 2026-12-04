@@ -52,7 +52,6 @@ def _theme_swatch(steps, primary: str, focus: str) -> QPixmap:
     """A theme in miniature: its ground, a bar of its fill colour, and a dot
     each of fill and rim. Painted rather than styled, so the theme being
     previewed never recolours the other themes' swatches."""
-    # Five abreast in the narrowest page the dialog allows.
     ratio, width, height = 2, 80, 40
     pixmap = QPixmap(width * ratio, height * ratio)
     pixmap.fill(Qt.transparent)
@@ -60,7 +59,6 @@ def _theme_swatch(steps, primary: str, focus: str) -> QPixmap:
     painter.setRenderHint(QPainter.Antialiasing)
     painter.scale(ratio, ratio)
     painter.setPen(Qt.NoPen)
-    # None keeps the chrome as written: the navy steps.
     painter.setBrush(QColor(steps[2] if steps else "#191f29"))
     painter.drawRoundedRect(QRectF(0, 0, width, height), 7, 7)
     painter.setBrush(QColor(primary))
@@ -100,7 +98,6 @@ class _Group:
         self.rows = QVBoxLayout(self.card)
         self.rows.setContentsMargins(0, 0, 0, 0)
         self.rows.setSpacing(0)
-        # Before the page's closing stretch.
         page_layout.insertWidget(page_layout.count() - 1, heading)
         page_layout.insertWidget(page_layout.count() - 1, self.card)
 
@@ -110,7 +107,6 @@ class _Group:
 
     def _frame(self, frame: QFrame) -> QHBoxLayout:
         frame.setObjectName("settingsRow")
-        # A hairline between rows, not above the first.
         frame.setProperty("divider", self.rows.count() > 0)
         layout = QHBoxLayout(frame)
         layout.setContentsMargins(16, 12, 16, 12)
@@ -142,14 +138,11 @@ class _Group:
         layout.addWidget(control, 0, Qt.AlignVCenter)
         target = scrub or (control if isinstance(control, QAbstractSpinBox) else None)
         if target is not None:
-            # The label drag every other sheet in the app has.
             scrub_label(caption, target)
         return frame
 
     def switch(self, check: QCheckBox, note: str = "") -> QFrame:
         label = check.text()
-        # The label is drawn beside the row instead, so the switch can sit
-        # at the end of it; the name stays for screen readers.
         check.setText("")
         check.setAccessibleName(label)
         frame = _SwitchRow(check)
@@ -209,10 +202,6 @@ class _NoteOpacityPreview(QWidget):
         super().__init__()
         self.slider = slider
         self.skin_combo = skin_combo
-        # Set by MainWindow.open_settings: (painter, rect, skin_name, percent).
-        # The notes are drawn by the editor timeline's own code, which lives in
-        # gui, and gui imports this module -- so it is handed in rather than
-        # imported. None (a dialog built alone) keeps the plain circles below.
         self.paint_notes = None
         self.setFixedHeight(64)
         slider.valueChanged.connect(self.update)

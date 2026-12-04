@@ -38,7 +38,6 @@ seed = int(sys.argv[sys.argv.index("--seed") + 1]) if "--seed" in sys.argv else 
 
 timings: dict[str, list[float]] = defaultdict(list)
 current: dict[str, float] = defaultdict(float)
-# (label, start, end) of every timed call, to say what ran inside a gap.
 spans: list[tuple[str, float, float]] = []
 
 
@@ -57,8 +56,6 @@ def timed(owner, name: str, label: str) -> None:
     setattr(owner, name, wrapper)
 
 
-# On the classes, before the window exists: the settle timers connect bound
-# methods at construction, and a wrapper set afterwards is never called.
 timed(song_select.LibraryPageController, "_song_selected", "GUI: song_selected (all of it)")
 timed(song_select.LibraryPageController, "_load_chart_preview", "GUI: load chart (all of it)")
 timed(song_select.LibraryPageController, "start_preview", "GUI: start audio")
@@ -67,32 +64,28 @@ if hasattr(song_select.LibraryPageController, "_banner_art_decoded"):
 timed(song_select, "parse_osu", "GUI: parse .osu")
 timed(song_select, "heard_tempo", "GUI: read red lines")
 timed(song_select.GameplayViewerView, "refresh_notes", "GUI: preview refresh_notes")
-# Before the fix these ran on the GUI thread; after it, on a worker.
 timed(song_select.osu_db, "file_md5", "md5 of every difficulty")
 timed(song_select, "decode_background_image" if hasattr(song_select, "decode_background_image") else "decode_background",
       "decode background")
-# Per frame, so a gap can be put down to painting rather than to loading.
 timed(song_select.SongBanner, "paintEvent", "paint: banner")
 timed(song_select.GameplayViewerView, "paintEvent", "paint: chart preview")
 timed(song_select.SongRowDelegate, "paint", "paint: song rows")
 timed(song_select.DifficultyRowDelegate, "paint", "paint: difficulty rows")
 
 app = QApplication.instance() or QApplication([])
-# main()'s identity, or AppDataLocation is not where the saved index lives.
 app.setOrganizationName(gui.ORGANIZATION_NAME)
 app.setApplicationName(gui.APPLICATION_NAME)
 window = gui.MainWindow()
-# Silent: the run plays every preview it opens, at nobody.
 _int_value = window.settings.int_value
 window.settings.int_value = lambda key, default=0: 0 if key == "audio/music_volume" else _int_value(key, default)
 window.resize(1920, 1080)
 window.show()
 library = window._library
 library.start_scan()
-library.scan_timer.stop()  # the saved index only: the walk would be its own stutter
+library.scan_timer.stop()
 app.processEvents()
 
-gaps: list[tuple[float, float, float]] = []  # (ms, from, to)
+gaps: list[tuple[float, float, float]] = []
 last = [perf_counter()]
 
 
@@ -124,8 +117,6 @@ if not rows:
 picks = random.Random(seed).sample(rows, min(switches, len(rows)))
 library.song_list.setCurrentRow(picks[-1])
 settle(2.0)
-# The floor: the same windows with a song playing and nothing switching. A
-# gap this size is the page's ordinary frame, not something a switch did.
 idle: list[float] = []
 for _ in range(5):
     gaps.clear()
@@ -148,13 +139,9 @@ for row in picks:
         continue
     gap_ms, start, end = max(gaps)
     worst.append(gap_ms)
-    # What ran inside the worst gap; the rest is Qt and the media backend,
-    # which no Python wrapper sees.
     inside = defaultdict(float)
     for label, a, b in spans:
         overlap = min(b, end) - max(a, start)
-        # GUI-thread work only: a worker running alongside a gap is not its
-        # cause (decoding measured to leave the GIL free: 0.7ms worst stall).
         if overlap > 0 and label.startswith(("GUI:", "paint:")) and "all of it" not in label:
             inside[label] += overlap * 1000
     for label, ms in inside.items():

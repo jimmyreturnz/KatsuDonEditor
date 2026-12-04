@@ -32,13 +32,11 @@ class SettingsDialogTests(unittest.TestCase):
     def test_search_keeps_only_the_pages_that_mention_it(self) -> None:
         self.dialog.page_search.setText("opacity")
         self.assertEqual(self._shown_pages(), ["skin"])
-        # The page showing was filtered out, so the match is shown instead.
         self.assertEqual(self.dialog._page_ids[self.dialog.pages.currentIndex()], "skin")
         self.dialog.page_search.setText("")
         self.assertEqual(len(self._shown_pages()), 6)
 
     def test_search_reads_switch_names_and_menu_choices(self) -> None:
-        # A switch's label is drawn beside it, not on it.
         self.dialog.page_search.setText("check for updates on startup")
         self.assertEqual(self._shown_pages(), ["general"])
         self.dialog.page_search.setText("monokai")

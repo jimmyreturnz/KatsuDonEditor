@@ -100,7 +100,7 @@ def button_text_width(button: QPushButton) -> int:
     """
     metrics_width = button.fontMetrics().horizontalAdvance(button.text())
     bold_width = 0
-    if button.isCheckable():  # only a checked button is drawn bold
+    if button.isCheckable():
         bold_font = QFont(button.font())
         bold_font.setWeight(QFont.Weight.Bold)
         bold_width = QFontMetrics(bold_font).horizontalAdvance(button.text())
@@ -134,21 +134,12 @@ def equalize_button_widths(buttons, heights: bool = False, widths: bool = True) 
     for button in buttons:
         button.ensurePolished()
     hints = [button.sizeHint() for button in buttons]
-    # button_text_width rather than the hint: the hint is what let the widest
-    # label clip, since it is the one that then has no padding left over.
     width = max((button_text_width(button) for button in buttons), default=0)
     height = max((hint.height() for hint in hints), default=0)
     for button in buttons:
         if widths:
             button.setFixedWidth(width)
         else:
-            # Not "leave it to sizeHint". Qt measures that hint in the font the
-            # button reports, and under a stylesheet a *checked* button is
-            # painted at font-weight 700 while `font()` still says 600 -- so
-            # the hint is a couple of pixels short of what the selected button
-            # in every tool row is actually drawn with, and it clipped the last
-            # letter of its own label. A floor rather than a fixed width, so a
-            # ragged row still is one.
             button.setMinimumWidth(button_text_width(button))
         if heights:
             button.setFixedHeight(height)
@@ -168,45 +159,24 @@ def scroll_row(row: QWidget) -> QScrollArea:
     scroll.setFrameShape(QFrame.NoFrame)
     scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
     scroll.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-    # The area and its viewport are clear; the row keeps its own fill, which
-    # for the Editor's `opaque_strip` is the whole point of it.
     scroll.setStyleSheet(
         "QScrollArea, QScrollArea > QWidget { background: transparent; }"
         "QScrollBar:horizontal { background: transparent; height: 6px; }"
         "QScrollBar::handle:horizontal { background: #3a4554; border-radius: 3px; min-width: 32px; }"
         "QScrollBar::handle:horizontal:hover { background: #ff66aa; }"
         "QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page { width: 0; background: none; }")
-    # Its own height, plus the scroll bar's when the row is too wide.
     scroll.setFixedHeight(row.sizeHint().height() + 8)
     return scroll
 
 
-# Kiai flash. Notes in a kiai section brighten on every 1/1 beat and fade out
-# across it. Stacked objects -- a fake slider dropped on top of a note -- each
-# paint their own overlay, so a stack reads brighter than a lone note without
-# anything having to count them. Drumroll yellow rather than white: the shine
-# mappers stack fake sliders for is that yellow showing through.
-# The note colours, and the ones every note part is tinted from. One place
-# each, because the editor timeline and the gameplay preview draw the same
-# objects and had drifted to four slightly different values between them.
 DON_COLOR = (229, 76, 46)
 
 
 KAT_COLOR = (67, 141, 171)
 
 
-# The drumroll yellow, and the colour every drumroll part is tinted from --
-# head, `taiko-roll-middle` and `taiko-roll-end` alike. One constant because
-# the editor timeline and the gameplay preview draw the same object and had
-# drifted to two slightly different yellows. Stable's own drumroll is
-# `Color(252, 184, 6)`, read from osu!.exe (2026-10-30).
 DRUMROLL_COLOR = (252, 184, 6)
-# `sliderscorepoint` on a drumroll: its yellow, halfway to white so it shows on
-# the body. taiko-rs's ROLL_TICK.
 DRUMROLL_TICK_COLOR = (255, 255, 0)
-# A drumroll tick as stable tints it (owner's screenshot, IT'S SOOOO
-# CREATIVE): DRUMROLL_TICK_COLOR on the beat, this on the half beat, and the
-# image's own colour elsewhere (`tick_tint`). taiko-rs's ROLL_TICK_* match.
 DRUMROLL_HALF_TICK_COLOR = (255, 230, 150)
 
 
@@ -334,8 +304,6 @@ def drumroll_tick_times(note, beat_points, timing_points, slider_multiplier) -> 
     beat_length = min(60000.0, max(6.0, timing.beat_length))
     sv = min(10.0, max(0.1, sv_at(timing_points, note.time)))
     duration = duration_for_slider_length(note.length * note.slides, beat_length, sv, slider_multiplier)
-    # ponytail: stable's /6 for SliderTickRate 3, 6 or 1.5 and its pre-v8
-    # SV-scaled beat are not read; add with the parser fields.
     tick = timing.beat_length / 8
     while tick < 60.0:
         tick *= 2.0
@@ -350,7 +318,6 @@ def drumroll_tick_times(note, beat_points, timing_points, slider_multiplier) -> 
 _NOTE_SPRITES: dict[tuple, QPixmap] = {}
 
 
-# Quarter-pixel horizontal placement for anything that scrolls.
 SUBPIXEL_PHASES = 4
 
 
@@ -372,8 +339,6 @@ def _shifted_image(image: QImage, f: float) -> QImage:
     stride = source.bytesPerLine()
     data = bytes(source.constBits())
     keep = bytes(int(v * (1.0 - f) + 0.5) for v in range(256))
-    # What `keep` left of v, so equal neighbours -- a sprite's flat interior --
-    # come back exactly v, and no sum can pass 255.
     carry = bytes(v - keep[v] for v in range(256))
     pad = b"\0\0\0\0"
     rows = []
@@ -382,7 +347,6 @@ def _shifted_image(image: QImage, f: float) -> QImage:
         rows.append(bytes(map(operator.add, (row + pad).translate(keep), (pad + row).translate(carry))))
     shifted = QImage(b"".join(rows), width + 1, height, (width + 1) * 4,
                      QImage.Format_ARGB32_Premultiplied)
-    # QImage over a Python buffer does not own it; copy before it is freed.
     return shifted.copy()
 
 
@@ -405,10 +369,9 @@ def draw_pixmap_subpixel(painter: QPainter, pixmap: QPixmap, x: float, y: float)
     per call instead it cost a millisecond a frame of its own.
     """
     if is_blank(pixmap):
-        return  # a gimmick skin's see-through cap or circle base
+        return
     ratio = pixmap.devicePixelRatio()
     if painter.device().devicePixelRatioF() != ratio:
-        # A pixmap at another density is resampled by the draw already.
         painter.drawPixmap(QPointF(x, y), pixmap)
         return
     device_x = x * ratio
@@ -422,8 +385,6 @@ def draw_pixmap_subpixel(painter: QPainter, pixmap: QPixmap, x: float, y: float)
         if shifted is None:
             image = _shifted_image(pixmap.toImage(), phase / SUBPIXEL_PHASES)
             image.setDevicePixelRatio(ratio)
-            # Cleared wholesale like _NOTE_SPRITES: keys only multiply when the
-            # view is resized, which makes every sprite size new anyway.
             if len(_SUBPIXEL_SHIFTED) > 512:
                 _SUBPIXEL_SHIFTED.clear()
             _SUBPIXEL_SHIFTED[key] = shifted = QPixmap.fromImage(image)
@@ -431,8 +392,6 @@ def draw_pixmap_subpixel(painter: QPainter, pixmap: QPixmap, x: float, y: float)
     painter.drawPixmap(QPointF(whole / ratio, y), pixmap)
 
 
-# (pen, antialiasing, y0, y1) -> (first row, last row) a vertical line covers,
-# or None when its rows differ (an antialiased end); see draw_vertical_lines.
 _LINE_ROWS: dict[tuple, tuple[int, int] | None] = {}
 
 
@@ -492,25 +451,21 @@ def draw_vertical_lines(painter: QPainter, pen: QPen, xs, y0: int, y1: int) -> N
     painter.drawImage(QRect(0, rows[0], width, rows[1] - rows[0] + 1), row)
 
 
-# pixmap.cacheKey() -> whether every pixel is transparent; see draw_stretched.
 _BLANK_PIXMAPS: dict[int, bool] = {}
 
 
 def is_blank(pixmap: QPixmap) -> bool:
     """Whether every pixel of `pixmap` is transparent, checked once per pixmap."""
     if pixmap.isNull():
-        return True  # and constBits() of its image is a null pointer: a crash
+        return True
     key = pixmap.cacheKey()
     blank = _BLANK_PIXMAPS.get(key)
     if blank is None:
         alpha = pixmap.toImage().convertToFormat(QImage.Format_Alpha8)
-        # Row by row: the padding to 4 bytes is not zeroed, and read with the
-        # pixels it called Kikuo - Gakkou o Yasunda Hi no Koto's see-through
-        # 1x1 track drawn, 150 filtered stretches a frame.
         bits, stride, width = bytes(alpha.constBits()), alpha.bytesPerLine(), alpha.width()
         blank = not any(any(bits[row * stride:row * stride + width]) for row in range(alpha.height()))
         if len(_BLANK_PIXMAPS) > 512:
-            _BLANK_PIXMAPS.clear()  # like _SUBPIXEL_SHIFTED: grows only on resize
+            _BLANK_PIXMAPS.clear()
         _BLANK_PIXMAPS[key] = blank
     return blank
 
@@ -562,9 +517,6 @@ def draw_note_sprite(
         if base is not None:
             previous = painter.opacity()
             painter.setOpacity(previous * fill.alphaF())
-            # At the art's own scaled size, not stretched into a radius*2 box:
-            # the box was the same size give or take a fraction of a pixel, so
-            # the draw snapped to a whole pixel and scrolling notes judder.
             draw_pixmap_subpixel(painter, base, x - base.width() / 2.0, y - base.height() / 2.0)
             overlay = skin.scaled(element + "overlay", diameter)
             if overlay is not None:
@@ -592,9 +544,6 @@ def draw_note_sprite(
         sprite_painter.setBrush(fill)
         sprite_painter.drawEllipse(QPointF(size / 2, size / 2), radius_px, radius_px)
         sprite_painter.end()
-        # ponytail: cleared wholesale rather than evicted by age. Keys are
-        # (colour, size, dpr) combinations, so this only grows while the window
-        # is being resized; an LRU would be more code than the problem.
         if len(_NOTE_SPRITES) > 64:
             _NOTE_SPRITES.clear()
         _NOTE_SPRITES[key] = sprite
@@ -602,39 +551,18 @@ def draw_note_sprite(
     draw_pixmap_subpixel(painter, sprite, x - half, y - half)
 
 
-# `TaikoStrongableHitObject.STRONG_SCALE = 1 / 0.65f`, i.e. a finisher is about
-# 1.538x a normal note, not the 1.4x assumed here before.
 TAIKO_STRONG_SCALE = 1.0 / 0.65
 
 
-# --- Playfield geometry, in osu!'s own units --------------------------------
-# `TaikoPlayfield.BASE_HEIGHT = 200`, and every playfield element in the
-# skinning wiki is sized against that same 200: the bar is 1024x200, the
-# barline 4x175, the scrolling background 776x162. So
-# this view's height *is* the 200, and each fraction below is the wiki's number
-# over 200 -- which is also what keeps the note at `TAIKO_NOTE_SIZE` of the
-# height without the two systems disagreeing.
 PLAYFIELD_UNIT = 200.0
 
 
-# One osu!stable gamefield unit (a 480-tall screen), as a fraction of the
-# playfield height. The playfield is BASE_HEIGHT 200 of lazer's 768-tall screen
-# (`TaikoPlayfieldAdjustmentContainer`), so a stable unit is 768/480/200 of it.
-# Horizontal scroll and the visible range are stable units in osu!'s own code,
-# so this is what ties them to the view height the notes are already sized by.
 STABLE_UNIT_PER_PLAYFIELD = 768.0 / 480.0 / PLAYFIELD_UNIT
 
 
-# osu!lazer's `LockPlayfieldAspectRange` (on by default) clamps the screen
-# aspect it computes the visible time from to at most 16:9: a wider screen
-# makes the playfield taller rather than showing more of the chart. So a view
-# wider than that has a right edge past which osu! shows nothing, and the
-# preview dims it. False is osu!stable's (and lazer-unlocked's) behaviour, where
-# a wider screen simply shows more -- one switch, pending the owner's call.
 GAMEPLAY_MAX_ASPECT = 16.0 / 9.0
 
 
-# The gameplay preview's height floor, below which a note is too small to read.
 GAMEPLAY_MIN_HEIGHT = 170
 
 
@@ -722,8 +650,6 @@ def view_underlay(widget, colour: str) -> QPixmap | None:
         ground = getattr(container, "view_frame_ground", None)
         if ground is not None:
             painter.fillRect(layer.rect(), ground())
-    # Baked in: blended once here, a frame is one opaque blit, which is
-    # what the 100% path costs.
     painter.fillRect(layer.rect(), view_ground(colour))
     painter.end()
     widget._view_underlay = (key, layer)
@@ -734,17 +660,8 @@ def paint_view_ground(widget, painter: QPainter, colour: str) -> None:
     """Fill a lane's whole rect with its ground at View opacity, over the
     backdrop it lets through (`view_underlay`), so the lane can stay opaque
     to Qt at any opacity."""
-    # Re-asserted, not set once: the view frame's sheet gives its children a
-    # translucent `background`, and Qt's stylesheet polish clears
-    # WA_OpaquePaintEvent on any widget it styles that way -- measured, a
-    # lane was see-through again from the moment its frame was built, and
-    # every frame repainted the whole page under it. A polish costs at most
-    # the one frame before this paint.
     underlay = None if view_ground_is_opaque() else view_underlay(widget, colour)
     was_opaque = widget.testAttribute(Qt.WA_OpaquePaintEvent)
-    # Off a backdrop (the Fancy page's docks) the lane is see-through to Qt
-    # as it always was; that takes effect from the next frame, so this one,
-    # whose parents were not repainted, is filled opaque rather than smeared.
     wants_opaque = view_ground_is_opaque() or underlay is not None
     if was_opaque != wants_opaque:
         widget.setAttribute(Qt.WA_OpaquePaintEvent, wants_opaque)
@@ -756,8 +673,6 @@ def paint_view_ground(widget, painter: QPainter, colour: str) -> None:
     painter.fillRect(widget.rect(), view_ground(colour))
 
 
-# The app's accent, used by the global button style and anywhere a widget has
-# to reproduce it in code rather than in a stylesheet.
 ACCENT_PINK = "#f3a6bd"
 
 
@@ -808,7 +723,7 @@ class VsyncPacer:
         from collections import deque
         self.period = 1000.0 / 60.0
         self.told_hz = 0.0
-        self.last: tuple[float, float] | None = None  # (frame time, when it was woken)
+        self.last: tuple[float, float] | None = None
         self.steps = deque(maxlen=self.PACE_STEPS_KEPT)
 
     def frame_time(self, acquired: float, refresh_hz: float) -> float:
@@ -827,7 +742,6 @@ class VsyncPacer:
         seen = self.seen_refresh()
         if seen is not None:
             if abs(seen - self.period) > 0.15 * self.period:
-                # The wakeups come at another refresh than the one told.
                 self.period = seen
                 self.last = (acquired, acquired)
                 return acquired
@@ -836,17 +750,13 @@ class VsyncPacer:
         time = previous + period
         error = acquired - time
         if error > 0.5 * period:
-            # Came late: the frame before stayed up for whole refreshes more.
             missed = round(error / period)
             if missed > 8:
-                # A stall, or the window was hidden: pick up from now.
                 self.last = (acquired, acquired)
                 return acquired
             time += missed * period
             error -= missed * period
         if abs(error) < 0.5 * period:
-            # Near the grid: drift toward the real clock slowly enough that
-            # its jitter does not show.
             time += 0.05 * error
         elif error < -2.0 * period:
             time = acquired
@@ -885,7 +795,7 @@ class VBlankWaiter:
         import threading
         self._on_vblank = on_vblank
         self._lock = threading.Lock()
-        self._adapter = None  # (hAdapter, VidPnSourceId)
+        self._adapter = None
         self._running = False
         self._thread = None
         self.method = None
@@ -955,7 +865,7 @@ class VBlankWaiter:
         user32.MonitorFromPoint.restype = wintypes.HMONITOR
         user32.MonitorFromPoint.argtypes = (wintypes.POINT, wintypes.DWORD)
         corner = screen.geometry().topLeft()
-        monitor = user32.MonitorFromPoint(wintypes.POINT(corner.x() + 1, corner.y() + 1), 2)  # NEAREST
+        monitor = user32.MonitorFromPoint(wintypes.POINT(corner.x() + 1, corner.y() + 1), 2)
         info = MonitorInfo(cbSize=ctypes.sizeof(MonitorInfo))
         if not monitor or not user32.GetMonitorInfoW(wintypes.HMONITOR(monitor), ctypes.byref(info)):
             return ""
@@ -964,7 +874,6 @@ class VBlankWaiter:
     def stop(self) -> None:
         self._running = False
         if self._thread is not None:
-            # A wait never outlasts a refresh, so this is a frame at most.
             self._thread.join(0.5)
             self._thread = None
         with self._lock:
@@ -985,15 +894,12 @@ class VBlankWaiter:
         while self._running:
             with self._lock:
                 adapter = self._adapter
-            # Both calls release the GIL while they block.
             if adapter is not None:
                 wait = _WaitForVerticalBlank(hAdapter=adapter[0], hDevice=0, VidPnSourceId=adapter[1])
                 status = gdi32.D3DKMTWaitForVerticalBlankEvent(ctypes.byref(wait))
             else:
                 status = dwm.DwmFlush()
             if status != 0:
-                # A display mode change or a locked session: no vblanks to
-                # wait for, and a failing wait returns at once. Don't spin.
                 time.sleep(0.005)
             if self._running:
                 self._on_vblank()
@@ -1013,11 +919,10 @@ try:
 
     class _CloseAdapter(_ctypes.Structure):
         _fields_ = [("hAdapter", _ctypes.c_uint)]
-except (ImportError, ValueError):  # pragma: no cover - ctypes is stdlib everywhere we run
+except (ImportError, ValueError):
     pass
 
 
-# The song select's chart preview, as a share of a gameplay view's height.
 SONG_SELECT_PREVIEW_DEFAULT_PERCENT = 67
 
 
@@ -1027,5 +932,5 @@ def tabular(font: QFont) -> QFont:
     try:
         font.setFeature(QFont.Tag("tnum"), 1)
     except (AttributeError, TypeError):
-        pass  # A Qt without OpenType features: proportional figures, still legible.
+        pass
     return font

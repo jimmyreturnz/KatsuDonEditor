@@ -33,17 +33,7 @@ jobs:
         shell: pwsh
         run: pyside6-lrelease translations/taiko_ja.ts
 
-      # There is deliberately no "Run tests" step here. The Qt suite took
-      # roughly five hours on the GitHub Windows runner, which made every
-      # release a five-hour wait. Tests now run locally instead, in two
-      # places, both of which fail loudly:
-      #   * tools/run_tests.bat  -- run this before tagging a release
-      #   * scripts/build_windows.bat -- step [6/9], aborts the build on failure
-      # Do not tag a release from a tree where those have not passed.
 
-      # The version the updater compares is the tag's: v3.5.10 and v3.5.11
-      # shipped a VERSION never bumped from 3.5.9, so every install kept
-      # being offered the update it had just installed.
       - name: Stamp the version from the tag
         if: github.event_name == 'release'
         shell: pwsh
@@ -78,9 +68,6 @@ jobs:
             -DestinationPath KatsuDonEditor-Windows-x64.zip `
             -Force
 
-          # The pre-rename asset, for v3.5.9 and earlier: their updater asks
-          # for this zip and requires TaikoFancyArranger.exe inside it, so it
-          # carries the same build with the exe under both names.
           Copy-Item -Recurse dist/KatsuDonEditor legacy
           Copy-Item legacy/KatsuDonEditor.exe legacy/TaikoFancyArranger.exe
           Compress-Archive `

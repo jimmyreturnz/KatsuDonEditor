@@ -33,27 +33,16 @@ from PySide6.QtGui import QColor
 
 SETTING = "appearance/theme"
 DEFAULT = "osu"
-# Not offered to the user: the colours exactly as the code writes them. The
-# test suite runs on this, because what it asserts are those literals -- and
-# the default theme stopped being them when its ground became #1f1e33.
 AS_WRITTEN = "as-written"
-# Saved names from before a rename.
 RENAMED = {"pink": "osu", "matsuri": "lantern", "kiai": "gold"}
 
-# The pink palette's own roles. Each theme names a target for the anchors, and
-# the colours derived from an anchor (its hover, its gradient stops, the dark
-# tints behind a checked tile) follow it by the same hue turn.
-_PRIMARY = "#f3a6bd"        # filled buttons: Save, current page, checked tool
+_PRIMARY = "#f3a6bd"
 _PRIMARY_FAMILY = ("#f7bfd0", "#f7bccd", "#f6b3c7", "#ee97b1")
-_INK = "#17191f"            # text on a primary fill
-_FOCUS = "#ff66aa"          # rims, slider fills, the focused lane
-# The last three are the switch art's (assets/ui/switch-on-*.svg): hover, and
-# the disabled track and knob.
+_INK = "#17191f"
+_FOCUS = "#ff66aa"
 _FOCUS_FAMILY = ("#2a2230", "#6b3a55", "#8a4a6a", "#b0587f", "#2a1f2a",
                  "#ff85bb", "#6b4459", "#9a8a93")
-_ACCENT_TEXT = "#ff9dcc"    # pink text: values, the difficulty name
-# The navy chrome, ground to text. Not #738098 (a snap tick) or #f4f7fb (the
-# note outline): those belong to the chart.
+_ACCENT_TEXT = "#ff9dcc"
 _NEUTRALS = (
     "#0d1219", "#11151c", "#2b323d", "#12161d", "#151b24", "#161c25", "#171d26", "#191f29",
     "#1b212b", "#1d2431", "#1e2530", "#1f262f", "#222a36", "#252d39", "#262e3a",
@@ -61,84 +50,50 @@ _NEUTRALS = (
     "#4d5664", "#56637a", "#7a8492", "#7d8794", "#aeb8c5", "#d5dce5", "#e8edf3",
 )
 
-# The navy's own steps, darkest first: lane, panel, ground, surface, raised,
-# line, faint text, muted text, text. A theme that changes the ground names
-# its own nine (the approved mockup's), and every other navy shade in the code
-# is placed between the two steps it sits between.
 _NEUTRAL_STEPS = ("#11151c", "#151b24", "#191f29", "#222a36", "#2a3341",
                   "#3a4554", "#7d8794", "#aeb8c5", "#e8edf3")
 
-# The default (osu!) theme's ground since 2026-10-07: #1f1e33, a Camellia song title.
-# The rest of the navy follows it, steps in the same order as _NEUTRAL_STEPS.
 _PINK_STEPS = ("#151423", "#1a192d", "#1f1e33", "#282740", "#302e4a",
                "#403e5c", "#828198", "#b1b0c8", "#e9e8f4")
 
-# name -> (primary, ink, focus, accent text, the nine steps or None)
 THEMES = {
     "osu": (_PRIMARY, _INK, _FOCUS, _ACCENT_TEXT, _PINK_STEPS),
     "taiko": ("#d4432a", "#ffffff", "#5aa7c7", "#ff8f72",
                ("#0d1118", "#10151d", "#141a24", "#1c2430", "#26313f",
                 "#34445a", "#7b889b", "#a9b6c6", "#e8edf3")),
-    # Lantern Rite: lantern red on a night lit warm by them, gold for the glow.
     "lantern": ("#d9452b", "#fff3e6", "#f0b34a", "#f5c46a",
                 ("#120a0a", "#170d0c", "#1d1110", "#291817", "#352120",
                  "#523330", "#9a7d72", "#cdb6a6", "#f6ebdd")),
     "gold": ("#ff9f2e", "#1d1406", "#ff9f2e", "#ffc06b", None),
-    # VS Code's Monokai: its green fills, its pink rims, its yellow strings,
-    # on #272822 with #f8f8f2 text and the #75715e of a comment.
     "monokai": ("#a6e22e", "#272822", "#f92672", "#e6db74",
                 ("#1e1f1c", "#22231f", "#272822", "#3e3d32", "#49483e",
                  "#5b5a4c", "#75715e", "#a59f85", "#f8f8f2")),
-    # Needy Streamer Overload's desktop: light pink boxes with black text on
-    # the stripe wallpaper (windose), light pink buttons that turn heart pink
-    # once checked. Owner, 2026-10-12, after navy text on lilac and then
-    # light pink on violet: "light pink instead of purple everywhere".
     "nso": ("#ffc6e3", "#111111", "#ff7baf", "#d6247a",
             ("#fff0f7", "#ffe4f1", "#ffeaf4", "#ffd9eb", "#ffcae3",
              "#f29cc6", "#a0708a", "#5c3a4d", "#111111")),
 }
 
-# A theme's own UI face, a file in assets/fonts (SIL OFL, licence beside it).
-# NSO's is M PLUS Rounded 1c, which covers kana and kanji too. It was the
-# pixel DotGothic16, which cannot be smooth under 16px and whose i and l
-# were a pixel apart (owner, 2026-10-12). A "-Regular" file's "-Bold"
-# sibling is registered with it. A theme not named here keeps Exo 2.
 FONTS = {
     "nso": "MPLUSRounded1c-Regular.ttf",
 }
-# The face its window titles are set in, where a theme draws window chrome.
 TITLE_FONTS = {
     "nso": "PressStart2P-Regular.ttf",
 }
 
-# Single colours a theme sets outright, after its steps and families. NSO's
-# checked tile is a solid pink; followed from the focus family it kept the
-# dark tint's lightness and read as black.
 OVERRIDES = {
     "nso": {"#2a2230": "#ff9ccb"},
 }
 
-# Where a theme's primary fill is too light to be text, text written in it
-# (`color: #f3a6bd`, `text()`) takes another colour: the difficulty name and
-# the values were NSO's light pink on its light pink boxes.
 TEXT_OVERRIDES = {
     "nso": {"#f3a6bd": "#d6247a"},
 }
 _TEXT_COLOR = re.compile(r"(?<![-\w])(color\s*:\s*)#([0-9a-fA-F]{6})(?![0-9a-fA-F])")
 
-# What chart content is painted on: lanes, the playfield, the SV graph, the
-# gameplay preview's built-in lane. A theme not named here paints its screens
-# in its own steps. NSO's are the wallpaper's pastel pink (owner, 2026-10-12:
-# "match with nso theme, like pink"), lightest-first like its chrome.
 SCREEN_STEPS = {
     "nso": ("#ffe9f6", "#ffd9f0", "#ffe2f3", "#fbd0ea", "#f6c2e3",
             "#e59ccb", "#a0708a", "#5c3a4d", "#111111"),
 }
 
-# Chart colours a light screen cannot show, only where chart content is
-# painted (`screen`, `screen_rgba`). A dark lane's white barline, playhead and
-# note outline become NSO's deep pink; osu!'s palest snap ticks keep their hue a
-# shade deeper, so 1/6 is still yellow and 1/7 still aqua on the pink.
 SCREEN_OVERRIDES = {
     "nso": {
         "#ffffff": "#c2185b", "#f4f7fb": "#c2185b", "#f2f2f2": "#c2185b",
@@ -170,9 +125,6 @@ def _follow(member: str, anchor: str, target: str, shift_lightness: bool) -> str
     mixes a bright rim with near-black tints, and moving those by the rim's
     lightness change would crush the tints to black -- they keep their own.
     """
-    # The target's hue outright, not the member's own offset from pink carried
-    # over: a tint 18 degrees off pink is the same pink to the eye, but 18
-    # degrees off kat blue is green.
     _mh, ml, ms = _hls(member)
     _ah, al, as_ = _hls(anchor)
     th, tl, ts = _hls(target)
@@ -215,9 +167,6 @@ def build_map(name: str, screen: bool = False) -> dict[str, str]:
     if screen:
         steps = SCREEN_STEPS.get(name, steps)
     mapping = {}
-    # An anchor a theme keeps keeps its family too: `_follow` takes the
-    # target's hue outright, so following pink onto pink would still turn
-    # every tint a few degrees -- which is not "unchanged".
     if (primary, ink, accent) != (_PRIMARY, _INK, _ACCENT_TEXT):
         mapping.update({_PRIMARY: primary, _INK: ink, _ACCENT_TEXT: accent})
         for member in _PRIMARY_FAMILY:
@@ -237,10 +186,6 @@ def build_map(name: str, screen: bool = False) -> dict[str, str]:
 
 _HEX = re.compile(r"#([0-9a-fA-F]{6})(?=[0-9a-fA-F]{2}\b|\b)")
 _FOCUS_RGBA = re.compile(r"rgba\(\s*255\s*,\s*102\s*,\s*170\s*,")
-# An SVG a sheet draws: its colours are in the file, so the file is swapped
-# for the theme's copy (svg_asset) as the sheet is translated. Done here, not
-# by whoever builds the sheet, so the kept source names the as-written file
-# and every later theme gets its own copy.
 _SVG_URL = re.compile(r"url\(\s*([\"']?)([^)\"']+\.svg)\1\s*\)", re.IGNORECASE)
 _svg_copies: dict[tuple[str, str], str] = {}
 
@@ -386,7 +331,6 @@ def install(name: str) -> None:
 
 def _keeping_source(original):
     def set_style_sheet(self, text):
-        # The sheet as written, for `switch` to translate again.
         self.setProperty(SOURCE_PROPERTY, text)
         original(self, css(text))
     return set_style_sheet
@@ -415,8 +359,6 @@ def switch(name: str) -> None:
         source = widget.property(SOURCE_PROPERTY)
         if source is None:
             continue
-        # Most sheets name no themed colour; setting one anyway re-polishes
-        # the widget and everything under it for nothing.
         themed = css(source)
         if themed != widget.styleSheet():
             QWidget._unthemed_setStyleSheet(widget, themed)
@@ -424,8 +366,6 @@ def switch(name: str) -> None:
 
 
 def _load() -> None:
-    # Through SettingsManager rather than a QSettings of its own, so the test
-    # suite's private settings copy (tests/__init__.py) is the one read.
     from app.settings import SettingsManager
     install(SettingsManager().string_value(SETTING, DEFAULT))
 
@@ -436,8 +376,6 @@ _load()
 if __name__ == "__main__":
     for theme_name in THEMES:
         for table in (build_map(theme_name), build_map(theme_name, screen=True)):
-            # A theme's output must never be another key, or a colour that passes
-            # through css() twice (a constant baked into a stylesheet) moves twice.
             clashes = [v for k, v in table.items() if v in table and v != k]
             assert not clashes, (theme_name, clashes)
     install("nso")

@@ -24,15 +24,15 @@ from pathlib import Path
 sys.path.insert(0, __file__.rsplit("tools", 1)[0])
 sys.path.insert(0, __file__.rsplit("tools", 1)[0] + "tools")
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication
 
-from audio import rate_render  # noqa: E402
-from audio.audio_engine import CHANNELS, downmix_to_mono, frame_for_ms  # noqa: E402
-from chart import rate_change  # noqa: E402
-from chart.time_axis import osu_round  # noqa: E402
-from measure_note_vs_music import attack_offset_ms  # noqa: E402
-from measure_stretch_quality import decode  # noqa: E402
-from osu_io.parser import parse_osu  # noqa: E402
+from audio import rate_render
+from audio.audio_engine import CHANNELS, downmix_to_mono, frame_for_ms
+from chart import rate_change
+from chart.time_axis import osu_round
+from measure_note_vs_music import attack_offset_ms
+from measure_stretch_quality import decode
+from osu_io.parser import parse_osu
 
 
 def offset(pcm, times) -> str:
@@ -63,7 +63,7 @@ def main() -> None:
         times = sorted({note.time for note in scaled.hit_objects if note.is_circle})
         mapped = rate_change.time_map([n.time for n in doc.hit_objects] + [p.time for p in doc.timing_points], rate)
         bumped = [new - osu_round(t / rate) for t, new in mapped.items() if new != osu_round(t / rate)]
-        shared = len(mapped) - len(set(mapped.values()))  # distinct source times now on one ms
+        shared = len(mapped) - len(set(mapped.values()))
         length = len(back) // CHANNELS - len(rendered) // (CHANNELS * 2)
         print(f"  {rate:<5g}x  attack={offset(back, times)} (1x/rate expected)  frames={len(back) // CHANNELS}  render={render_s:.1f}s "
               f"write={write_s:.1f}s ({written.suffix})  decoded-length-diff={length} frames  "

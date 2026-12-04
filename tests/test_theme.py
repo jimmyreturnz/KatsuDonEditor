@@ -15,7 +15,6 @@ from ui.settings_dialog import SettingsDialog
 
 _APP: QApplication | None = None
 
-# What a theme must never touch: they mean something in the chart.
 CHART_COLOURS = ("#e54c2e", "#438dab", "#fcb806", "#738098", "#f4f7fb", "#ffffff")
 
 
@@ -45,7 +44,6 @@ class ThemeMapTests(unittest.TestCase):
         self.assertEqual(theme.active(), "osu")
 
     def test_no_theme_output_is_another_key(self) -> None:
-        # Or a colour passing through css() twice would move twice.
         for name in theme.THEMES:
             table = theme.build_map(name)
             self.assertFalse([v for k, v in table.items() if v in table and v != k], name)
@@ -64,14 +62,10 @@ class ThemeMapTests(unittest.TestCase):
             button.styleSheet(),
             "QPushButton { background: #d4432a; border: 1px solid #5aa7c755; color: #e54c2e; }")
         self.assertEqual(theme.color("#ff66aa").name(), "#5aa7c7")
-        # Integers too: the song list's selected-row tint is written that way
-        # and stayed pink in every theme.
         tint = theme.rgba(255, 102, 170, 46)
         self.assertEqual((tint.name(), tint.alpha()), ("#5aa7c7", 46))
 
     def test_switch_art_follows_the_theme(self) -> None:
-        # The sheet names the art as written; css() swaps in the theme's copy,
-        # so the kept source can be translated again for the next theme.
         import re
         from pathlib import Path
         from ui import config_sheet
@@ -103,9 +97,6 @@ class LiveSwitchTests(unittest.TestCase):
         theme.switch(theme.AS_WRITTEN)
 
     def test_every_sheet_follows_a_switch(self) -> None:
-        # Built in one theme and switched to another, as a real session is:
-        # built as written, a sheet re-set from its own translated text
-        # (`_apply_selected_toggle_style`) looked like a source and passed.
         theme.switch("osu")
         window = gui.MainWindow()
         window._show_page(gui.PAGE_EDITOR)
@@ -115,16 +106,13 @@ class LiveSwitchTests(unittest.TestCase):
         theme.switch("taiko")
         window.retheme()
         osu, taiko = theme.build_map("osu"), theme.build_map("taiko")
-        # A colour only the osu! theme produces, anywhere, is a leak.
         stale = {value for value in osu.values() if value not in taiko.values()}
         leaks = []
         for widget in [QApplication.instance(), *QApplication.allWidgets()]:
             sheet = widget.styleSheet().lower()
             leaks += [(type(widget).__name__, colour) for colour in stale if colour in sheet]
         self.assertEqual(leaks, [])
-        # The switch art, swapped for the new theme's copy.
         self.assertIn("/taiko/switch-on.svg", window.styleSheet().replace("\\", "/"))
-        # Built from a computed colour, so retheme() has to redo it.
         self.assertNotEqual(pill.styleSheet(), osu_pill)
         self.assertEqual(pill.styleSheet(), theme.css(gui.mod_pill_style("HD")))
         window.close()
@@ -160,26 +148,19 @@ class ChromeTests(unittest.TestCase):
 
 class TimingBarLengthTests(unittest.TestCase):
     def test_an_edit_does_not_squeeze_the_bar_to_the_last_note(self) -> None:
-        # can you hear my voice: last object 170343ms, decoded track 170793ms.
-        # Each edit set the first and the info timer the second, so a green
-        # line drag rescaled the bar on every step.
         bar = gui.TimingOverviewBar()
         bar.set_duration(170793)
         bar.apply_document_data((170343, [], [], [], None, []))
         self.assertEqual(bar.duration_ms, 170793)
         bar.set_duration(170793)
         self.assertEqual(bar.duration_ms, 170793)
-        # And a document longer than its audio still fits on the bar.
         bar.apply_document_data((180000, [], [], [], None, []))
         self.assertEqual(bar.duration_ms, 180000)
 
 
 class SvLabelTests(unittest.TestCase):
     def test_label_drops_below_a_point_at_the_top(self) -> None:
-        # A point on a 7px top margin (a gimmick band at 100% volume) with an
-        # 11px ascent: above it the text would start at y=-8.
         self.assertGreaterEqual(gui.SVEditorView._label_baseline(7.0, 11) - 11, 0)
-        # With room, it stays above the point, as before.
         self.assertEqual(gui.SVEditorView._label_baseline(60.0, 11), 56.0)
 
 

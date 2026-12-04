@@ -8,7 +8,7 @@ import unittest
 
 from chart.autoplay import DDKK, FULL_ALT, ROLL, SEMI_ALT, SINGLE_TAP, note_halves, roll_halves
 
-BEAT = 500.0  # 120 BPM
+BEAT = 500.0
 ROUND_1 = "dddd kkk ddkdd/k/kdkkd (kkkd)d|ddd"
 ROUND_2 = "ddk dd kdk/kd kkd ddddd/d kd"
 
@@ -50,7 +50,6 @@ class OwnerAnswerTests(unittest.TestCase):
 
     def test_single_tap(self):
         self.assertEqual(play(ROUND_1, SINGLE_TAP), digits("3232 414 32423 4 42413 4142 3 323"))
-        # The owner typed 43 for the first kd, and said doubles alternate.
         self.assertEqual(play(ROUND_2, SINGLE_TAP), digits("324 32 424 42 413 32323 3 42"))
 
     def test_roll(self):
@@ -76,9 +75,9 @@ class OwnerAnswerTests(unittest.TestCase):
         pattern = "dd kdd/ddkdd kkkkkk/d ddddd"
         hands = play(pattern, SEMI_ALT)
         self.assertEqual(hands, play(pattern, SEMI_ALT))
-        self.assertIn(hands[5], "34")   # ddkdd
-        self.assertIn(hands[10], "34")  # kkkkkk
-        self.assertIn(hands[17], "34")  # ddddd
+        self.assertIn(hands[5], "34")
+        self.assertIn(hands[10], "34")
+        self.assertIn(hands[17], "34")
 
     def test_a_finisher_hits_both_halves(self):
         halves = note_halves([(0.0, False, True), (125.0, True, True)], BEAT, FULL_ALT)

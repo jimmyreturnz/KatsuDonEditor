@@ -73,13 +73,6 @@ move a hitsound.
 from __future__ import annotations
 
 import array
-# ponytail: `audioop` is deprecated and gone in Python 3.13. It is here for one
-# thing -- `add` is the only saturating 16-bit mix in the standard library, and
-# `mul` the only gain, both in C -- and the frozen build is 3.11. When it does
-# go, `HitsoundMixer._sound` is the only caller: a plain loop over `array`
-# slices costs about ten times as much per sample but runs over one grain's
-# 882 frames, so measure `tools/measure_slow_rate_playback.py` rather than
-# assume it is too slow.
 import audioop
 import math
 from bisect import bisect_left
@@ -92,152 +85,24 @@ from PySide6.QtMultimedia import (
     QAudioDecoder, QAudioFormat, QAudioSink, QMediaDevices, QMediaPlayer,
 )
 
-# One format everywhere: the decoder is told to convert to it, so nothing
-# downstream has to care what the file was.
 SAMPLE_RATE = 44100
 CHANNELS = 2
 
-# How much audio sits between `write()` and the speakers. Qt's default is 250ms,
-# a quarter second of latency nothing in the editor could compensate for.
-#
-# The floor is what one grain costs to build. `_fill` builds a grain inside a
-# single pump tick -- p99 20ms, max 29ms at SoundTouch's search width -- and the
-# device gets nothing while it does, so the buffer has to outlast that plus the
-# tick itself. At 40ms it did not quite: measured 5-7 runs of true silence per
-# 8s at 0.25x and 0.75x, which is a dropout, not a metric. 80ms leaves a 2x
-# margin and takes it back to the one drain every run has at startup; 120ms
-# measured no better.
-#
-# It costs command latency and nothing else -- `_position_ms` reads the *play*
-# cursor, so the reported song time is unaffected by how much is queued ahead of
-# it.
 SINK_BUFFER_MS = 80
 PUMP_INTERVAL_MS = 10
 
-# A single seek rebuilds the sink (`_land_seek`) in ~10-40ms, measured
-# (`tools/measure_seek.py`'s `_open_sink` timings). A *drag* fires one seek per
-# mouse-move, faster than that -- `tools/measure_scrub.py` measured 549ms of
-# the device getting nothing at all across a ~1s burst 8ms apart, because each
-# seek tore the previous rebuild down before it produced a single sample.
-# `_Engine.seek` coalesces any seek arriving within this many ms of the last
-# landed one; comfortably above the worst rebuild cost measured so a burst
-# never outruns its own landing.
 SEEK_COALESCE_MS = 50
 
-# How long a fade-in runs on every (re)opened sink -- the first play and every
-# seek while playing alike. A seek's restart cuts the old stream with nothing
-# of its own (`seek`'s docstring: no way to discard the buffered old position
-# but a restart) and the new one starts at whatever sample the target happens
-# to land on -- measured at 25% of full scale for a mid-song seek
-# (`tools/measure_seek.py`), which is a click, not a timing stutter. Long
-# enough to flatten that; short enough that a fade is not what it sounds like.
-FADE_FRAMES = int(SAMPLE_RATE * 0.005)  # 5ms
+FADE_FRAMES = int(SAMPLE_RATE * 0.005)
 
-# WSOLA, in frames.
-#
-# SEQUENCE is how much output one grain contributes and OVERLAP is how much of
-# that is cross-faded with the previous grain. **SEQUENCE must be much larger
-# than OVERLAP.** The first version of this had them equal, which meant every
-# output sample was a blend of two different parts of the song -- comb
-# filtering from end to end, measured at 0.015 tonality (a 440Hz sine came out
-# with 1.5% of its energy still at 440Hz). SoundTouch, which is what BASS_FX
-# runs and therefore what osu! sounds like, uses an 82ms sequence against an
-# 8ms overlap, so roughly 90% of its output is untouched source.
-#
-# These are tuned by `tools/measure_stretch_quality.py` *and* by ear, and it
-# takes both: the harness is the only thing that catches a rate nobody listened
-# to, and the ear is the only thing that caught the harness scoring a broken
-# grain 0.987 because every signal it owns is synthetic.
-#
-# SEARCH is how far the read head may slide to find a splice that lines up with
-# what was already written -- the whole difference between time-stretching and
-# chopping. The intuition that it must span a period of the lowest frequency
-# that matters (20ms for 50Hz) is wrong, and measurably so: what the
-# correlation has to align is one *overlap* of continuation, so the reach is
-# bounded by the grain rather than by the bass. See the table below.
-# **Neither size is upstream's any more, and that is deliberate.** SoundTouch's
-# companion line asks for a 125ms sequence at 0.25x, and shipping it made slow
-# playback audibly worse than the 82ms it replaced: on a real mastered track at
-# 0.25x a kick drum came apart, which two harnesses full of synthetic signals
-# had rated 0.987 tonality and called fine. A ladder of grain lengths played
-# through the real device at 0.25x -- 53, 40, 30, 20, 10, 5ms, A-B-A-B against
-# 117ms to rule out a cold device -- put the knee at 20ms, and every number
-# agrees with the ear once the overlap is allowed to scale with the grain:
-#
-#     grain   overlap   _fill p99/max   over 10ms budget   worst err @0.25x
-#     117ms     8.0ms      20 / 47ms        70 / 750             45.1ms
-#      53ms     6.6ms      20 / 30ms       132 / 673             21.0ms
-#      30ms     3.8ms      11 / 20ms        11 / 692             11.3ms
-#      20ms     2.5ms       7 / 19ms         1 / 793              7.5ms
-#      10ms     1.3ms       6 / 22ms         1 / 691              3.8ms
-#
-# Two things in that table are the whole reason upstream's curve is wrong here:
-#
-# - **A shorter grain is cheaper, not dearer.** The search correlates over the
-#   *overlap*, so scaling the overlap with the sequence shrinks the inner loop
-#   as well as the hop. Held at SoundTouch's fixed 8ms it does not, and then a
-#   short grain really is dearer -- which is what an earlier round of this
-#   measured (0.18x realtime at 117ms against 0.57x at 40ms) and drew exactly
-#   the wrong conclusion from.
-# - **A fixed 8ms overlap is most of a short grain.** At 10ms it is 80% of the
-#   output cross-faded, which is the comb filtering this docstring opens with
-#   -- measured at 0.699 tonality, a third of a 440Hz sine leaving its own
-#   frequency. Below about 30ms the overlap has to come down with the grain, or
-#   the grain gets blamed for the window's failure.
-#
-# So one length at every rate, and the eighth of it that upstream's own 8ms is
-# of its 82ms nominal. There is nothing left for the rate to change: this is
-# already shorter than the shortest sequence `calcSeqParameters` ever asks for.
-#
-# **And then SEARCH has to come down with it, which is the half that is easy to
-# miss.** Upstream's 25ms reach was sized against upstream's 117ms grain -- a
-# ratio of 0.21. Left at 25ms against a 20ms grain it is *wider than the whole
-# grain*, and wider than the read head's own hop (`sequence * rate`: 5ms at
-# 0.25x, 15ms at 0.75x), so a grain may be taken from source the previous grain
-# has already emitted. That is not a subtle effect. Sweeping the rule at a
-# fixed 20ms sequence, tonality (how much of a 440Hz sine is still at 440Hz;
-# the source scores 1.000) and warble (the source's own floor is 0.150):
-#
-#     reach rule          0.25x           0.5x            0.75x          cpu
-#     soundtouch 25ms     0.923 / 0.168   1.000 / 0.159   0.457 / 0.154  0.38x
-#     hop (seq * rate)    0.968 / 0.164   1.000 / 0.146   0.862 / 0.156  0.07x
-#     half the sequence   0.999 / 0.158   1.000 / 0.146   0.999 / 0.149  0.14x
-#     the overlap only    0.997 / 0.164   0.996 / 0.158   0.997 / 0.158  0.04x
-#
-# Half the sequence sits on the ceiling of both metrics at every rate, takes
-# the doubled-attack count at 0.5x from 12 to 2, and costs less than the 0.18x
-# the 117ms geometry cost. 0.75x is the row that matters most: it is the only
-# rate where upstream's reach is still nearly its full width against the short
-# grain, and it is the one that collapsed -- which no amount of listening at
-# 0.25x would have found.
-#
-# It does give up reach in absolute terms: 10ms spans a 100Hz period rather
-# than the 50Hz the 20ms above was chosen for. Measured, that costs nothing,
-# because what the correlation has to align is one overlap of continuation
-# (2.5ms) and not a whole bass period.
 SEQUENCE_MS = 20.0
-SEQUENCE_FRAMES = int(SAMPLE_RATE * SEQUENCE_MS / 1000.0)   # 882
-OVERLAP_FRAMES = SEQUENCE_FRAMES // 8                       # 110, 2.5ms
+SEQUENCE_FRAMES = int(SAMPLE_RATE * SEQUENCE_MS / 1000.0)
+OVERLAP_FRAMES = SEQUENCE_FRAMES // 8
 GRAIN_FRAMES = SEQUENCE_FRAMES + OVERLAP_FRAMES
-SEARCH_FRAMES = SEQUENCE_FRAMES // 2                        # 441, 10ms
+SEARCH_FRAMES = SEQUENCE_FRAMES // 2
 
-# BASS_FX takes the same shortcut behind BASS_ATTRIB_TEMPO_OPTION_USE_QUICKALGO,
-# and leaves it **off** by default -- so osu! runs the full-resolution search.
 SEARCH_STEP = 1
-# One grain (SEQUENCE_FRAMES of output) is produced synchronously inside
-# `_Engine._fill`, once every ~82ms of playback regardless of rate -- the
-# grain size, not the rate, sets how often the search runs. At
-# CORRELATION_STEP=1 that search cost 20-28ms against the pump's 10ms budget
-# (`tools/measure_slow_rate_playback.py` at 0.25/0.5/0.75x: ~12% of `_fill()`
-# calls over budget, max 28ms), which is most of SINK_BUFFER_MS's 40ms of
-# slack on a single grain and was the sustained-slow-rate stutter report.
-# Subsampling the correlation input -- every other frame of the dot product,
-# same trick as SEARCH_STEP but on the other axis of the search -- halved that
-# cost (max 15-16ms, calls over budget ~0.6%, no run since produced a real
-# hardware-buffer drain) with no measured change in
-# `tools/measure_stretch_quality.py`'s tonality/warble/click numbers.
 CORRELATION_STEP = 2
-# Fixed point for the window, so the overlap-add stays in integer arithmetic.
 WINDOW_BITS = 12
 WINDOW_ONE = 1 << WINDOW_BITS
 
@@ -273,71 +138,6 @@ def _centre_bias(frames: int) -> array.array:
     ))
 
 
-# How far ahead of the reported position the audio actually is, at each rate
-# the UI offers (`gui.py`'s four speed buttons, 25/50/75/100% -- there is no
-# continuous dial). Measured directly on real music, not modelled: at each
-# grain, `tools/measure_search_bias.py`'s tail-matching trick recovers
-# `best_offset` exactly (`_tail_mono` is a byte-for-byte copy of
-# `mono[best_offset + SEQUENCE_FRAMES : best_offset + GRAIN_FRAMES]`, and real
-# audio does not repeat itself at that length by chance, so searching for it
-# finds `best_offset` with no assumptions). That gives the *true* content
-# position at every pump-tick instant, sampled uniformly across each grain
-# (not just at its edges -- sampling only at grain end measures the
-# sawtooth's worst point, not its mean, which is what centring needs) and
-# compared against what the naive linear-at-`rate` mapping would report.
-# Three tracks of different genre (electronic, dubstep remix, vocal pop),
-# stdev under 0.25ms across all of them at every rate:
-#
-#     rate    needed correction   old formula (half of everything)
-#     0.25          10.72ms                12.50ms
-#     0.50           8.71ms                10.00ms
-#     0.75           7.67ms                 7.50ms
-#     1.00           0.00ms (exact -- the straight-copy path, no grain, no search)
-#
-# The old formula assumed the splice search lands *uniformly* across its reach
-# and used half of it. That assumption was never checked against real music --
-# only inferred from a click train's residual bias, and the click train turns
-# out to be a bad proxy: measured the same way, its own search lands at 26-28%
-# of the reach, against real music's 50-58%. A quiet bed with sparse loud
-# impulses does not correlate the way continuously-textured music does, so
-# calibrating anything from it is the same trap that put SoundTouch's geometry
-# here in the first place -- a number that looked fine on a synthetic signal
-# and wasn't. This measurement uses real tracks throughout for that reason.
-#
-# **Two other explanations were investigated and ruled out**, worth recording
-# so they are not re-suspected without a number next time:
-#
-# - Uncorrected physical device latency (`audio/output_offset_ms` at its
-#   default of 0). Wrong direction: a constant *wall-clock* delay maps to
-#   `L * rate` of *song-time* mismatch, which shrinks at slower rates -- the
-#   opposite of "worse at 0.25x, decent at 1.0x".
-# - `gui.py`'s interpolating clock (`_advance_interpolated_clock`) introducing
-#   its own lag on top of this. Simulated exactly (constants and formula
-#   copied verbatim) and driven first by a perfect ramp, then by the real,
-#   grain-quantised reports above: the displayed clock tracks the engine's own
-#   reported position to within simulation noise at every rate. It extrapolates
-#   by the known rate every frame and only blends the *residual*, which has
-#   zero steady-state lag against a signal advancing at a roughly constant
-#   rate -- unlike a plain low-pass filter, which would not.
-#
-# The measured points do not sit on one straight line in `(1 - rate)`, so this
-# is a small anchor table with linear interpolation between real, measured
-# values rather than a two-parameter formula bent to fit three points it
-# does not actually lie on -- which would claim a precision the measurement
-# does not have. Only 0.25/0.5/0.75 are ever asked for; the interpolation
-# exists so an out-of-table rate (a test, a future speed) gets something
-# continuous and reasonable rather than a lookup failure.
-#
-# **1.5x (DT) was added 2026-09-25**, when the mods made the UI offer a rate
-# above 1 for the first time. Extrapolating the line through 0.75 and 1.0 put it
-# at -15.3ms, which is not a measurement. Measured instead with the same
-# harness (`tools/measure_search_bias.py`, Libertas and Nbt-Hwt): the search
-# lands at 51% of its reach, 225.4 frames. Averaged across a grain the offset is
-# that displacement plus the sawtooth `(SEQUENCE_FRAMES - 1) / 2 * (1 - rate)`,
-# and above 1x the sawtooth is negative: 225.4 - 220.25 = +5 frames, +0.12ms.
-# The same arithmetic at 0.75 gives 8.3ms against the table's 7.67, so read it
-# as +/-0.7ms -- nearly nothing, against the 15ms the extrapolation would have
-# put on the DT playhead.
 _MEASURED_OFFSET_ANCHORS_MS = (
     (0.25, 10.72), (0.5, 8.71), (0.75, 7.67), (1.0, 0.0), (1.5, 0.12),
 )
@@ -361,29 +161,14 @@ def grain_offset_ms(rate: float) -> float:
     if rate == 1.0:
         return 0.0
     anchors = _MEASURED_OFFSET_ANCHORS_MS
-    # Whichever consecutive pair brackets `rate`, or the first/last pair to
-    # extrapolate outside [0.25, 1.5] -- no rate the UI offers ever needs that,
-    # but a test or a future speed should get a continuous line, not a crash.
     for (r0, m0), (r1, m1) in zip(anchors, anchors[1:]):
         if rate <= r1:
             break
     return m0 + (m1 - m0) * (rate - r0) / (r1 - r0)
 
 
-# Where a chart's notes sit against this app's decode of their song: the attack
-# a mapper timed a note to arrives this many ms *after* the note's millisecond.
-# Measured with `tools/measure_note_vs_music.py` over 60 random installed taiko
-# maps, averaging the energy envelope around every note: median +22ms on MP3
-# (21 self-consistent maps) and +23ms on OGG (14), so it is not a codec's
-# gapless delay -- it is what charts timed in osu! carry. Inaudible at 1.0x;
-# at 0.25x it is ~90ms of wall time with the hitsound first, which is what
-# "the kick lands late at slow speed" was. The default for
-# `audio/hitsound_offset_ms`, so a user trim still sits on top.
 DEFAULT_HITSOUND_OFFSET_MS = 22
 
-# How long a mouse-wheel seek during playback pauses, audio and playhead
-# together, after it lands. Default for `playback/wheel_seek_hold_ms`; 0 is
-# no pause. Being tuned by ear.
 WHEEL_SEEK_HOLD_MS = 0
 
 
@@ -458,29 +243,15 @@ class HitsoundMixer:
 
     def __init__(self) -> None:
         self.enabled = True
-        # The user's own hitsound level, applied at mix time rather than baked
-        # into the schedule, so the settings slider does not need a reschedule.
         self.volume = 1.0
-        # The music level, applied here rather than on the sink -- see `mix`.
         self.music_gain = 1.0
-        # Source frame per note, ascending, with the key and the section volume
-        # `hitsound_schedule` resolved for it.
         self._frames: list[int] = []
         self._keys: list[str] = []
         self._gains: list[float] = []
         self._samples: dict[str, bytes] = {}
-        # Sounding notes: [pcm, byte offset reached, gain]. Bounded by
-        # MAX_VOICES.
         self._voices: list[list] = []
-        # Highest source frame already considered. See `mix`: this is the whole
-        # of the dedupe, and without it a note plays 1/rate times.
         self._voiced_through = -1
 
-    # A stack of notes on one millisecond is a real thing in this editor (a
-    # shiny note is a pile of objects), and a barline gimmick can put thousands
-    # of lines in a second. The bound is the pool size the QSoundEffect path
-    # used, which was measured against a 200 BPM 1/4 stream -- around twenty
-    # samples overlap there, and nobody can hear the twenty-first.
     MAX_VOICES = 24
 
     def set_samples(self, samples: dict) -> None:
@@ -580,8 +351,6 @@ class HitsoundMixer:
         skipped source collapsed into.
         """
         if self.music_gain != 1.0:
-            # Before the notes, and over the music alone: that ordering is the
-            # whole point of doing it here.
             scaled = array.array("h")
             scaled.frombytes(audioop.mul(out.tobytes(), 2, self.music_gain))
             out[:] = scaled
@@ -592,17 +361,12 @@ class HitsoundMixer:
         if covers is not None:
             begin, end = min(begin, covers[0]), max(end, covers[1])
         if not self.enabled or not self._samples:
-            # Still advance: a note passed over while hitsounds are off has
-            # been passed over, and turning them on mid-playback should start
-            # from the playhead rather than replay the section behind it.
             self._voiced_through = max(self._voiced_through, end - 1)
             return
         index = bisect_left(self._frames, max(begin, self._voiced_through + 1))
         while index < len(self._frames) and self._frames[index] < end:
             pcm = self._samples.get(self._keys[index])
             gain = self._gains[index] * self.volume
-            # Zero is a volume mappers set deliberately (see the Kiai and Sound
-            # Volume layer), so it is obeyed rather than floored.
             if pcm and gain > 0.0 and len(self._voices) < self.MAX_VOICES:
                 offset = max(0, min(frames - 1, round(
                     (self._frames[index] - source_start) / rate)))
@@ -653,16 +417,9 @@ class TimeStretcher:
     """
 
     def __init__(self, mixer: "HitsoundMixer | None" = None) -> None:
-        # The notes, if anyone wants them. A collaborator rather than something
-        # this class does itself, because where a grain came from is the only
-        # thing the placement needs and this is the only place that knows it.
         self.mixer = mixer
         self._window = _crossfade_window(OVERLAP_FRAMES)
-        # Rebuilt whenever the search width changes, which is whenever the rate
-        # does; one array per rate, not per grain.
         self._bias = array.array("d")
-        # Nightcore/Daycore: resample instead of stretch, so pitch follows the
-        # rate (osu!'s AdjustableProperty.Frequency, where DT/HT are Tempo).
         self.pitch = False
         self.reset(0.0)
 
@@ -683,8 +440,6 @@ class TimeStretcher:
         self._tail_mono = array.array("h", bytes(2 * OVERLAP_FRAMES))
         self._pending = bytearray()
         self._pending_rate = 1.0
-        # audioop.ratecv's interpolation state, carried grain to grain so the
-        # joins are seamless. A jump anywhere starts it afresh.
         self._ratecv_state = None
 
     @property
@@ -746,9 +501,6 @@ class TimeStretcher:
         if self.pitch and rate != 1.0:
             return self._produce_resampled(source, start, available, rate)
         if rate == 1.0:
-            # Nothing to stretch: hand the decoded samples straight through, so
-            # the rate the editor spends nearly all its time at has no splices
-            # to colour it and costs nothing to play.
             end = min(available, start + SEQUENCE_FRAMES)
             if end <= start:
                 return False
@@ -760,33 +512,13 @@ class TimeStretcher:
             self._read = float(end)
             return True
 
-        # Every size is a function of the rate, as `calcSeqParameters` makes
-        # them: a 125ms grain and a 25ms search at 0.25x, tightening toward
-        # 100ms and 18ms as the rate comes back to 1.
         grain_len = GRAIN_FRAMES
         sequence = SEQUENCE_FRAMES
         reach = SEARCH_FRAMES
-        # Forward only, as `seekBestOverlapPositionFull` scans [0, seekLength).
         low = start
         high = min(available - grain_len, start + reach)
         if high <= low:
             return False
-        # Which offset best continues the tail already written? Correlating
-        # keeps waveform periods lined up across the splice; without it the
-        # overlap cancels itself and the result warbles. `sum(map(mul, ...))`
-        # runs the multiply-add in C, which is what makes this affordable in
-        # Python at all -- an explicit loop is about ten times slower.
-        #
-        # Two things upstream does that a plain dot product does not, and both
-        # matter more than any amount of tuning around them:
-        #
-        # - **Normalised** by the candidate's own energy (`calcCrossCorr`
-        #   returns `corr / sqrt(norm)`). Unnormalised, a loud candidate outbids
-        #   a well-matching one, so the splice is pulled onto every drum hit.
-        # - **Centre-biased** (`_centre_bias`), so an offset far from the read
-        #   head must be meaningfully better rather than merely better. This is
-        #   what keeps the read head still; without it the search accepts any
-        #   small improvement anywhere in its reach and the result warps.
         tail_mono = self._tail_mono[::CORRELATION_STEP]
         span = OVERLAP_FRAMES
         if len(self._bias) != high - low:
@@ -807,8 +539,6 @@ class TimeStretcher:
         out = array.array("h", bytes(2 * CHANNELS * sequence))
         window = self._window
         tail = self._tail
-        # Cross-fade only the overlap; the rest of the sequence is the source
-        # untouched, which is where the quality comes from.
         for i in range(OVERLAP_FRAMES):
             weight = window[i]
             inverse = WINDOW_ONE - weight
@@ -819,23 +549,10 @@ class TimeStretcher:
                 (grain[left + 1] * weight + tail[left + 1] * inverse) >> WINDOW_BITS)
         out[OVERLAP_FRAMES * CHANNELS:] = grain[OVERLAP_FRAMES * CHANNELS:
                                                 sequence * CHANNELS]
-        # The tail is what naturally follows what was just emitted, so the next
-        # grain is looked for against a real continuation of the song.
         self._tail = grain[sequence * CHANNELS:]
         self._tail_mono = mono[best_offset + sequence:best_offset + grain_len]
-        # After the tail is taken, and into `out` rather than `grain`: a note
-        # mixed before that would be carried into the next grain's crossfade
-        # and into what the correlation searches against, so the search would
-        # start matching hitsounds instead of music.
-        # The read head advances by sequence * rate: that ratio, and only it, is
-        # what makes the output 1/rate times longer than the input. The search
-        # moves where a grain is taken from, never how far the head advances,
-        # which is why WSOLA changes duration without changing the mapping from
-        # output time back to source time.
         self._read += sequence * rate
         if self.mixer is not None:
-            # Up to where the next grain's search starts, so no note falls
-            # between two grains -- see `HitsoundMixer.mix`.
             self.mixer.mix(out, best_offset, sequence,
                            covers=(start, int(self._read)))
         self._pending += out.tobytes()
@@ -861,8 +578,6 @@ class TimeStretcher:
         if frames <= 0:
             return False
         chunk = source[start * CHANNELS:(start + frames) * CHANNELS]
-        # ratecv takes the ratio as two integers; the rates on offer are 0.75
-        # and 1.5, and anything else is still close to exact at /1000.
         in_rate = round(rate * 1000)
         resampled, self._ratecv_state = audioop.ratecv(
             chunk.tobytes(), 2, CHANNELS, in_rate, 1000, self._ratecv_state)
@@ -889,8 +604,6 @@ class _Engine(QObject):
     position_changed = Signal(float)
     duration_changed = Signal(int)
     state_changed = Signal(object)
-    # Playing, but the track is not decoded as far as the read head yet, so
-    # nothing reaches the device -- see `_set_starved`.
     starved_changed = Signal(bool)
     error_occurred = Signal(object, str)
 
@@ -906,23 +619,11 @@ class _Engine(QObject):
         self._pump = None
         self._mixer = HitsoundMixer()
         self._stretcher = TimeStretcher(self._mixer)
-        # Not optional for the engine: the music level is applied inside the
-        # mixer, so the engine always has one even with no chart loaded. The
-        # harnesses construct a bare `TimeStretcher`, which then applies no
-        # gain at all -- which is what a measurement wants.
-        # {key: decoded PCM}, and the decoders building it. Held on the engine
-        # rather than in the mixer because decoding is Qt's and the mixer is
-        # deliberately free of it.
         self._samples: dict[str, bytes] = {}
         self._sample_decoders: list = []
         self._hitsound_offset_ms = 0.0
-        # A wheel seek's pause: ms asked for by the next landing, and the
-        # silent frames still to write for the landing that took it.
         self._next_hold_ms = 0.0
         self._hold_frames = 0
-        # ponytail: the whole track is decoded into memory -- 50MB for a 4:43
-        # song, measured. Streaming would halve that at the cost of making every
-        # backwards seek a re-decode, and backwards seeks are what an editor does.
         self._pcm = array.array("h")
         self._mono = array.array("h")
         self._rate = 1.0
@@ -933,8 +634,6 @@ class _Engine(QObject):
         self._state = QMediaPlayer.StoppedState
         self._starved = False
         self._duration_ms = 0
-        # Seek coalescing (SEEK_COALESCE_MS): the timer that lands a parked
-        # target, the target itself, and when the last real rebuild landed.
         self._seek_timer = None
         self._pending_seek_ms = None
         self._pending_seek_wall = 0
@@ -943,7 +642,6 @@ class _Engine(QObject):
         self._seek_clock = QElapsedTimer()
         self._seek_clock.start()
 
-    # -- loading --------------------------------------------------------------
 
     @Slot()
     def release(self) -> None:
@@ -978,7 +676,6 @@ class _Engine(QObject):
             decoder.error.disconnect(self._decode_failed)
             decoder.durationChanged.disconnect(self._decoder_duration)
         except (RuntimeError, TypeError):
-            # Already disconnected, or the C++ side is gone.
             pass
         decoder.stop()
         decoder.deleteLater()
@@ -994,8 +691,6 @@ class _Engine(QObject):
         self.duration_changed.emit(0)
         if not path:
             return
-        # Parented, so its lifetime is the engine's rather than whatever the
-        # Python reference happens to be doing.
         self._decoder = QAudioDecoder(self)
         self._decoder.setAudioFormat(self._format)
         self._decoder.bufferReady.connect(self._take_buffer)
@@ -1014,8 +709,6 @@ class _Engine(QObject):
         block = array.array("h")
         block.frombytes(bytes(buffer.constData()))
         self._pcm.extend(block)
-        # Extended as the track arrives rather than built in one pass at the
-        # end, so playback can start before the decode has finished.
         self._mono.extend(downmix_to_mono(block))
         decoded_ms = int(len(self._mono) / SAMPLE_RATE * 1000)
         if decoded_ms > self._duration_ms:
@@ -1033,7 +726,6 @@ class _Engine(QObject):
         message = self._decoder.errorString() if self._decoder is not None else ""
         self.error_occurred.emit(QMediaPlayer.FormatError, message)
 
-    # -- transport ------------------------------------------------------------
 
     @Slot()
     def play(self) -> None:
@@ -1047,9 +739,6 @@ class _Engine(QObject):
     def pause(self) -> None:
         if self._state != QMediaPlayer.PlayingState:
             return
-        # The sink is left running with nothing fed to it rather than
-        # suspended: suspend/resume is where a device-level stall would come
-        # back in, and an idle sink costs nothing.
         self._set_state(QMediaPlayer.PausedState)
 
     @Slot()
@@ -1063,10 +752,6 @@ class _Engine(QObject):
         self._device = None
         self._written = 0
         self._segments = []
-        # A seek parked by SEEK_COALESCE_MS is a promise to land later; stop()
-        # (and load(), which calls it first) means that later never comes --
-        # otherwise a stale target could land against a sink or track that has
-        # since moved on.
         if self._seek_timer is not None:
             self._seek_timer.stop()
         self._pending_seek_ms = None
@@ -1079,11 +764,8 @@ class _Engine(QObject):
         self._sink = QAudioSink(QMediaDevices.defaultAudioOutput(), self._format)
         self._sink.setBufferSize(
             int(SINK_BUFFER_MS / 1000.0 * SAMPLE_RATE) * CHANNELS * 2)
-        # Unity, deliberately: the music level is applied in the buffer by
-        # `HitsoundMixer.mix`, where it can still make headroom for the notes.
         self._device = self._sink.start()
         self._written = 0
-        # Song time starts after the hold's silence, which `_fill` writes first.
         self._segments = [(self._hold_frames, song_ms, self._rate)]
         self._fade_remaining = FADE_FRAMES
         self._pump = QTimer(self)
@@ -1113,20 +795,8 @@ class _Engine(QObject):
             now = self._seek_clock.elapsed()
             if self._last_seek_wall is not None and now - self._last_seek_wall < SEEK_COALESCE_MS:
                 if position_ms == self._last_seek_target:
-                    # A burst that never moves is not a drag, it is one click:
-                    # the overview bars emit on press and again on release at
-                    # the same pixel. Parking that duplicate landed a *second*
-                    # teardown 50ms after the first -- the hiccup heard just
-                    # after every click. There is nowhere new to go, so there
-                    # is nothing to do.
-                    #
-                    # Bounded by the burst window on purpose: a deliberate seek
-                    # back to the same millisecond a second later is a real
-                    # request, because playback has moved on since.
                     return
                 self._pending_seek_ms = position_ms
-                # When it was asked for: the window starts moving from the
-                # target now, the audio only when this lands.
                 self._pending_seek_wall = now
                 if self._seek_timer is None:
                     self._seek_timer = QTimer(self)
@@ -1143,30 +813,14 @@ class _Engine(QObject):
             return
         position_ms, self._pending_seek_ms = self._pending_seek_ms, None
         self._last_seek_wall = self._seek_clock.elapsed()
-        # The playhead has been running from the target (after its own hold)
-        # since the request, up to SEEK_COALESCE_MS ago. Landing the audio on
-        # the bare target started it that far behind, and gui.py's
-        # no-backwards clamp froze the playhead until it caught up --
-        # `tools/measure_wheel_seek.py --burst` measured ~60ms of freeze after
-        # a fast spin, ~250ms with a 15ms hold. Land where the playhead is.
         elapsed = max(0.0, float(self._last_seek_wall - self._pending_seek_wall))
         hold = self._next_hold_ms
-        # Only while playing: paused since the seek was parked, the playhead
-        # stopped at the bare target, and landing ahead of it put the audio
-        # 50-60ms past the playhead on resume (tools/measure_pause_seek.py).
         if self._state == QMediaPlayer.PlayingState:
             position_ms += max(0.0, elapsed - hold) * self._rate
         self._next_hold_ms = max(0.0, hold - elapsed)
         self._land_seek(position_ms)
 
     def _land_seek(self, position_ms: float) -> None:
-        # Whatever lands now supersedes a seek still parked: left armed, its
-        # timer fired after this one and landed the *older* target -- the audio
-        # jumped back up to a notch while the playhead held at the newer one
-        # (gui.py's no-backwards clamp) until the music caught up. Measured at
-        # 0.5x (scratch trace through `tools/measure_wheel_seek.py`'s notch): a
-        # seek parked at 932ms, a newer one landed at 963ms, the stale one at
-        # 991ms, 774ms frozen; the catch-up is gap / rate, so slower is longer.
         self._pending_seek_ms = None
         if self._seek_timer is not None:
             self._seek_timer.stop()
@@ -1175,17 +829,12 @@ class _Engine(QObject):
         self._stretcher.reset(frame)
         if self._sink is None:
             return
-        # The sink is holding up to SINK_BUFFER_MS of the *old* position and
-        # offers no way to discard it but a restart. Playing it out would be the
-        # seek audibly arriving late.
         playing = self._state == QMediaPlayer.PlayingState
         self._pump.stop()
         self._sink.stop()
         self._sink = None
         self._pump = None
         self._device = None
-        # Consumed by this landing whether or not it plays, so a hold never
-        # leaks into a later play() or an unrelated seek.
         hold_ms, self._next_hold_ms = self._next_hold_ms, 0.0
         self._hold_frames = int(hold_ms / 1000.0 * SAMPLE_RATE) if playing else 0
         if playing:
@@ -1204,13 +853,6 @@ class _Engine(QObject):
             return
         self._rate = rate
         if self._sink is not None:
-            # No flush and no restart: the stretcher reads the new ratio on its
-            # next grain, so audio already queued plays out at the old rate and
-            # everything after it at the new one. The segment records where the
-            # changeover lands in the output, which is what keeps _position_ms
-            # honest across it -- without it the in-flight audio would be
-            # measured at the wrong rate, which is the 114ms error that made
-            # QMediaPlayer's own speed buttons move the offset.
             self._segments.append(
                 (self._written,
                  self._stretcher.source_frame / SAMPLE_RATE * 1000.0,
@@ -1235,7 +877,6 @@ class _Engine(QObject):
             self.state_changed.emit(state)
 
 
-    # -- hitsounds ------------------------------------------------------------
 
     @Slot(object)
     def set_hitsound_samples(self, paths) -> None:
@@ -1317,7 +958,6 @@ class _Engine(QObject):
     def set_seek_hold_ms(self, hold_ms: float) -> None:
         self._next_hold_ms = max(0.0, float(hold_ms))
 
-    # -- the pump -------------------------------------------------------------
 
     @Slot()
     def _fill(self) -> None:
@@ -1330,7 +970,6 @@ class _Engine(QObject):
                 self._written += frames
                 self._hold_frames -= frames
         elif self._state == QMediaPlayer.PlayingState:
-            # Before the pull, so the pull never has to run the search itself.
             self._stretcher.ensure_grain(self._pcm, self._mono, self._rate)
             free_frames = self._sink.bytesFree() // (CHANNELS * 2)
             if free_frames > 0:
@@ -1346,15 +985,8 @@ class _Engine(QObject):
                     self.stop()
                     return
                 elif self._sink.bytesFree() >= self._sink.bufferSize():
-                    # Nothing queued and nothing to queue: the device is idle.
                     self._set_starved(True)
         if self._pending_seek_ms is not None:
-            # The sink is still playing the position this seek is leaving.
-            # Reporting it pulled gui.py's clock back to the old spot, where
-            # its no-backwards clamp froze the playhead until the seek landed:
-            # `tools/measure_wheel_seek.py` measured 110 frozen frames of 359
-            # with a notch every 25ms, all of them during a parked seek. The
-            # window already holds the target and extrapolates from it.
             return
         self.position_changed.emit(self._position_ms())
 
@@ -1410,11 +1042,8 @@ class _Engine(QObject):
                 start_frame, song_ms, rate = segment
             else:
                 break
-        # A segment the play cursor has left can never be needed again.
         while len(self._segments) > 1 and self._segments[1][0] <= played:
             self._segments.pop(0)
-        # Clamped: during a seek hold the play cursor is still in the silence
-        # before the first segment, and that is not song time.
         return (song_ms + max(0.0, played - start_frame) / SAMPLE_RATE * 1000.0 * rate
                 + (0.0 if self._stretcher.pitch else grain_offset_ms(rate)))
 
@@ -1484,7 +1113,6 @@ class TrackPlayer(QObject):
         self._source = ""
         self._thread.start()
 
-    # -- what the window reads (cached: the engine is on another thread) ------
 
     @Slot(float)
     def _on_position(self, position_ms: float) -> None:
@@ -1521,7 +1149,6 @@ class TrackPlayer(QObject):
     def playbackRate(self) -> float:
         return self._playback_rate
 
-    # -- what the window commands --------------------------------------------
 
     def setSource(self, url) -> None:
         path = url.toLocalFile() if isinstance(url, QUrl) else str(url)
@@ -1534,9 +1161,6 @@ class TrackPlayer(QObject):
         return QUrl.fromLocalFile(self._source) if self._source else QUrl()
 
     def play(self) -> None:
-        # Mirrored here rather than waited for: the window reads playbackState
-        # on the very next line in places, and a queued round trip to the audio
-        # thread will not have happened yet.
         self._state = QMediaPlayer.PlayingState
         self._play.emit()
 
@@ -1569,11 +1193,6 @@ class TrackPlayer(QObject):
     def setVolume(self, volume) -> None:
         self._volume.emit(float(volume))
 
-    # -- hitsounds, which leave through this player and not beside it ---------
-    #
-    # snake_case rather than camelCase on purpose: everything above is
-    # `QMediaPlayer`'s shape so the window's calls keep working, and none of
-    # this is `QMediaPlayer`'s.
 
     def set_hitsound_schedule(self, times_ms, keys, volumes) -> None:
         self._hitsound_schedule.emit(list(times_ms), list(keys), list(volumes))
@@ -1599,9 +1218,6 @@ class TrackPlayer(QObject):
         """
         if not self._thread.isRunning():
             return
-        # Blocking, not queued: `quit()` stops the event loop, so anything
-        # merely posted to it would never be delivered and the device and file
-        # would stay open for the life of the process.
         QMetaObject.invokeMethod(self._engine, "release", Qt.BlockingQueuedConnection)
         self._thread.quit()
         self._thread.wait(2000)

@@ -17,7 +17,7 @@ from time import perf_counter
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from library import song_library  # noqa: E402
+from library import song_library
 
 
 def timed(label: str, run):
@@ -35,7 +35,6 @@ def main() -> None:
         found = timed("cold scan", lambda: sum(1 for d in song_library.scan(root, cache) if d is not None))
         print(f"  {found} taiko difficulties, {len(cache)} files")
     else:
-        # A warm cache to start from, built once and not timed.
         for _ in song_library.scan(root, cache):
             pass
     found = timed("warm scan", lambda: sum(1 for d in song_library.scan(root, cache) if d is not None))
@@ -45,7 +44,6 @@ def main() -> None:
         timed("save cache", lambda: song_library.save_cache(path, cache))
         timed("load cache", lambda: song_library.load_cache(path))
         print(f"  cache file {path.stat().st_size / 1e6:.1f} MB")
-    # The pieces of the old per-file walk, to say where a warm scan's time was.
     files = timed("rglob *.osu", lambda: list(root.rglob("*.osu")))
     timed(f"stat {len(files)} files", lambda: [p.stat() for p in files])
     folders = timed("scandir Songs", lambda: [e.path for e in os.scandir(root) if e.is_dir()])

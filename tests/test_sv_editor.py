@@ -94,7 +94,7 @@ class SVCacheSkipTests(unittest.TestCase):
     def test_in_place_field_edit_rebuilds(self) -> None:
         view, points = self._view()
         view.set_timing_points(points)
-        points[1].set_sv(3.0)  # no command, no counter: the edit a drag makes
+        points[1].set_sv(3.0)
         self.assertEqual(self._rebuilds(view, lambda: view.set_timing_points(points)), 1)
         self.assertIn((1000, 3.0), [(t, round(sv, 6)) for t, sv in view._series])
 
@@ -102,7 +102,7 @@ class SVCacheSkipTests(unittest.TestCase):
         view, points = self._view()
         view.point_times = {1000}
         view.set_timing_points(points)
-        view.point_times = {1000, 2000}  # a note placed on 2000 now owns that line
+        view.point_times = {1000, 2000}
         self.assertEqual(self._rebuilds(view, lambda: view.set_timing_points(points)), 1)
         self.assertEqual([p.time for p in view._visible_points], [1000, 2000])
 
@@ -151,11 +151,6 @@ class SVEasingTests(unittest.TestCase):
     def test_unknown_function_falls_back_to_linear(self):
         self.assertAlmostEqual(gui.sv_ease("nonsense", 0.5), 0.5)
 
-    # -- parity with TaikoEditor -------------------------------------------
-    # Every curve is transcribed from `SvFunctionLayer` lines 118-128 and
-    # 275-287, so the same-named button in either editor writes the same
-    # numbers. Spelled out as the Java expressions rather than simplified, so
-    # a future edit is diffed against the source it was ported from.
 
     def test_fixed_curves_match_taikoeditor(self):
         reference = {
@@ -178,8 +173,8 @@ class SVEasingTests(unittest.TestCase):
         section between the editors got the mirrored curve from the
         identically-named button -- 0.38 against 0.08 a quarter of the way in.
         """
-        self.assertGreater(gui.sv_ease("sin_in", 0.25), 0.25)   # fast start
-        self.assertLess(gui.sv_ease("sin_out", 0.25), 0.25)     # slow start
+        self.assertGreater(gui.sv_ease("sin_in", 0.25), 0.25)
+        self.assertLess(gui.sv_ease("sin_out", 0.25), 0.25)
         self.assertAlmostEqual(gui.sv_ease("sin_in", 0.5), math.sqrt(0.5), places=12)
 
     def test_true_exp_is_a_geometric_sweep_over_its_own_range(self):
@@ -204,8 +199,6 @@ class SVEasingTests(unittest.TestCase):
         whole point of the curve, and exactly what a fixed shape cannot do."""
         gentle = gui.sv_ease("true_exp", 0.5, 1.0, 1.1)
         steep = gui.sv_ease("true_exp", 0.5, 1.0, 10.0)
-        # 1.0 -> 1.1 bends off the straight line by about 0.012; 1.0 -> 10.0
-        # by more than 0.25. The gap between those two is the property.
         self.assertLess(abs(gentle - 0.5), 0.02)
         self.assertLess(steep, 0.25)
 
@@ -233,8 +226,6 @@ class SVVisualScaleTests(unittest.TestCase):
 class SVVisualMappingTests(unittest.TestCase):
     def test_sv_to_y_and_back_round_trips(self):
         view = gui.SVEditorView()
-        # Explicit range wide enough for every tested value -- this test is
-        # about the log-mapping math, not the widget's default axis.
         view.scale_min, view.scale_max = 0.25, 4.0
         top, bottom = 20.0, 160.0
         for sv in (0.5, 1.0, 1.5, 2.0, 3.0):
@@ -253,8 +244,6 @@ class SVVisualMappingTests(unittest.TestCase):
         top, bottom = 20.0, 160.0
         self.assertAlmostEqual(view._y_to_sv(10_000.0, top, bottom), sv_editor.SV_SCALE_FLOOR)
         self.assertAlmostEqual(view._y_to_sv(-10_000.0, top, bottom), sv_editor.SV_SCALE_CEILING)
-        # A drag a little below the graph lands between the two floors, not on
-        # either -- the scale carries on rather than snapping to the limit.
         just_below = view._y_to_sv(bottom + 20.0, top, bottom)
         self.assertLess(just_below, sv_editor.SV_VISUAL_MIN)
         self.assertGreater(just_below, sv_editor.SV_SCALE_FLOOR)
@@ -293,7 +282,6 @@ class SVEditorIntegrationTests(unittest.TestCase):
         frame = next(f for f in self.window._editor_views if f.view_type == "sv")
         return frame.sv_view
 
-    # -- default state / global tool row -------------------------------------
 
     def test_activation_gives_a_real_sv_view_not_a_placeholder(self):
         frame = next(f for f in self.window._editor_views if f.view_type == "sv")
@@ -312,7 +300,6 @@ class SVEditorIntegrationTests(unittest.TestCase):
         self.window.sv_tool_buttons["green_line"].setChecked(True)
         self.assertEqual(view.tool, "green_line")
 
-    # -- add / edit / delete ---------------------------------------------------
 
     def test_add_point_via_signal(self):
         view = self._sv_view()
@@ -385,9 +372,8 @@ class SVEditorIntegrationTests(unittest.TestCase):
         view.resize(500, 200)
         view.window_ms = 8000.0
         view.current_time = 3000.0
-        view.grab()  # must not raise
+        view.grab()
 
-    # -- real mouse events -------------------------------------------------
 
     def test_real_click_adds_a_point_in_green_line_mode(self):
         view = self._sv_view()
@@ -435,7 +421,7 @@ class SVEditorIntegrationTests(unittest.TestCase):
 
         _press(view, x, y=dot_y)
         self.assertEqual(view._drag_axis, "value")
-        _move(view, x, y=dot_y - 20.0)  # up the screen = higher SV
+        _move(view, x, y=dot_y - 20.0)
         _release(view, x, y=dot_y - 20.0)
 
         self.assertAlmostEqual(inherited.time, original_time, places=2)
@@ -463,9 +449,6 @@ class SVEditorIntegrationTests(unittest.TestCase):
         view.point_sv_edit_requested.connect(lambda uid, sv: emitted.append(sv))
 
         _press(view, x, y=dot_y)
-        # A run of one-pixel moves inside the same SV_DRAG_STEP bucket: real
-        # mouse hardware delivers far more of these than there are distinct
-        # 0.01 steps across a typical drag.
         for offset in range(1, 6):
             _move(view, x, y=dot_y - 0.001 * offset)
         _release(view, x, y=dot_y)
@@ -493,12 +476,11 @@ class SVEditorIntegrationTests(unittest.TestCase):
 
         _press(view, x, y=dot_y)
         for step in range(1, 11):
-            _move(view, x, y=dot_y - step * 5.0)  # five real pixels each step
+            _move(view, x, y=dot_y - step * 5.0)
         _release(view, x, y=dot_y - 50.0)
 
         self.assertGreater(len(emitted), 1)
         self.assertGreater(len(set(emitted)), 1, "at least some genuine changes got through")
-        # Dragging up the screen only ever raises SV -- never decreases.
         self.assertEqual(emitted, sorted(emitted))
 
     def test_each_pixel_of_drag_is_one_hundredth(self):
@@ -572,7 +554,6 @@ class SVEditorIntegrationTests(unittest.TestCase):
         _press(view, view.x_for_time(inherited[0].time), button=Qt.MouseButton.RightButton)
         self.assertEqual(len(self.state.document.timing_points), before - len(inherited))
 
-    # -- multi-view refresh -----------------------------------------------------
 
     def test_edit_refreshes_every_open_sv_view_of_the_difficulty(self):
         view = self._sv_view()
@@ -583,7 +564,6 @@ class SVEditorIntegrationTests(unittest.TestCase):
 
         self.assertTrue(any(p.time == 15000 for p in second_view.timing_points))
 
-    # -- function-mode generation -------------------------------------------
 
     def test_generate_pushes_one_undo_step_covering_every_point(self):
         before = len(self.state.document.timing_points)
@@ -677,7 +657,6 @@ class SVEditorIntegrationTests(unittest.TestCase):
             (p.sv_multiplier for p in self.state.document.timing_points if p.uid not in before_ids),
         )
 
-        # Fresh state for a clean comparison.
         with tempfile.TemporaryDirectory() as directory2:
             directory2 = Path(directory2)
             (directory2 / "audio.mp3").write_bytes(b"\x00")
@@ -709,7 +688,6 @@ class SVEditorIntegrationTests(unittest.TestCase):
         """
         start_bpm = active_uninherited_at(self.state.document.timing_points, 10000.0).bpm
         self.assertTrue(start_bpm)
-        # A doubling halfway through the swept range.
         self.state.document.timing_points.append(
             TimingPoint.uninherited_at(10500.0, start_bpm * 2)
         )
@@ -730,15 +708,11 @@ class SVEditorIntegrationTests(unittest.TestCase):
         before = [sv for time, sv in generated if time < 10500.0]
         after = [sv for time, sv in generated if time >= 10500.0]
         self.assertTrue(before and after, "range must straddle the BPM change")
-        # Flat 1.5x request: at the original BPM it stays 1.5, and past the
-        # doubling it halves so that SV * BPM -- the thing actually seen -- is
-        # unchanged. The old direction doubled it to 3.0 instead.
         for sv in before:
             self.assertAlmostEqual(sv, 1.5, places=6)
         for sv in after:
             self.assertAlmostEqual(sv, 0.75, places=6)
 
-    # -- write-to-disk round trip -----------------------------------------------
 
     def test_generated_sv_survives_a_write_round_trip(self):
         params = {
@@ -752,7 +726,6 @@ class SVEditorIntegrationTests(unittest.TestCase):
         inherited = [p for p in reparsed.timing_points if not p.uninherited and 10000 <= p.time <= 12000]
         self.assertGreater(len(inherited), 1)
 
-    # -- the real drag -> dialog -> Generate pathway, not just _generate_sv --
 
     def test_real_drag_opens_the_dialog_and_generate_applies_it(self):
         """The SV view auto-opened by _load_map_path already has its
@@ -764,9 +737,6 @@ class SVEditorIntegrationTests(unittest.TestCase):
         view = self._sv_view()
         view.resize(800, 200)
         view.window_ms = 4000.0
-        # A range that actually contains notes: the dialog's default
-        # placement is "Each note", so a note-free range would (correctly)
-        # generate nothing and say nothing about the drag -> dialog pathway.
         view.current_time = 2000.0
         view.tool = "function"
 

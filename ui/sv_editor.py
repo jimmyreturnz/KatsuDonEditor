@@ -18,49 +18,24 @@ from ui.chart_views import (
 )
 
 
-# Range for mapping SV multiplier to vertical position in the SV graph;
-# log-scaled since SV is inherently multiplicative (0.5x and 2x are equally
-# "far" from 1x). Doesn't affect stored values, only where the line is drawn.
-# The floor is fixed: anything slower than SV_VISUAL_MIN is simply drawn along
-# the bottom of the graph rather than dragging the whole axis down with it.
-# Only the ceiling autoscales, and only upward past SV_VISUAL_MAX -- see
-# SVEditorView.update_scale.
 SV_VISUAL_MIN = 0.1
 
 
 SV_VISUAL_MAX = 2.5
 
 
-# Absolute limits on the axis, whatever the map contains.
 SV_SCALE_FLOOR = 0.01
 
 
 SV_SCALE_CEILING = 100.0
 
 
-# The axis only ever sits on "round" values -- 0.5x, 1.5x, 2.0x -- rather than
-# whatever min/max the visible points happen to have. An axis labelled 0.43x to
-# 3.17x is arithmetically correct and useless to read against.
 SV_BOUND_STEPS = ((0.5, 0.5), (0.1, 0.1), (0.0, 0.01))
 
 
-# The smallest step a vertical drag commits to. Typing still reaches SV_DECIMALS
-# -- this is only what a mouse-move quantizes *to* before it is even sent
-# onward. At full float precision a drag emits a new value on essentially
-# every pixel, so _edit_sv_point's full refresh (history push, hitsound
-# schedule rebuild, every open view) ran once per pixel too -- measured at
-# ~17ms a call on a 3000-point gimmick chart (tools/measure_sv_drag.py),
-# against a mouse that can deliver a move every few ms. Rounding to this step
-# and skipping a call whose value did not actually change (see
-# SVEditorView.mouseMoveEvent) is what lets most of those moves cost nothing.
 SV_DRAG_STEP = 0.01
 
 
-# A click on a green line within this many pixels of its actual value dot
-# adjusts the SV (vertical); farther away on the same line -- the vertical
-# guide line is drawn full-height, so a click anywhere along it lands "on" the
-# line -- retimes it (horizontal) instead. Smaller than the line's own hit
-# radius, so the dot is a precise target inside a more forgiving line.
 SV_DOT_HIT_RADIUS_PX = 10.0
 
 
@@ -115,47 +90,19 @@ class SVEditorView(TimeAxisMixin, QWidget):
 
     seek_requested = Signal(float)
     snap_changed_by_wheel = Signal(int)
-    # (start_ms, end_ms) -- drag-select in function mode.
     function_range_requested = Signal(float, float)
-    # (snapped_time_ms, sv) -- click in green-line mode.
     point_add_requested = Signal(float, float)
-    # (uid, new_time_ms) -- horizontal drag of a line (green or red) in select
-    # mode, snapped to the grid. Retiming only, no SV change.
     point_time_edit_requested = Signal(int, float)
-    # (uid, new_sv) -- vertical drag of a green line's own value dot. An
-    # uninherited point has no SV, so this never fires for one. Kept as its
-    # own signal (rather than folded into point_time_edit_requested) because
-    # _drag_axis_for_click makes a drag either-or, never both, so each drag
-    # only ever emits one of the two -- letting a continuous drag merge into a
-    # single undo step instead of interleaving two command shapes that can't
-    # merge with each other.
     point_sv_edit_requested = Signal(int, float)
-    # (uid, volume 0-100). The Kiai and Sound Volume layer's own edit: its
-    # vertical axis is hitsound volume, not SV, so a drag there writes this.
     point_volume_edit_requested = Signal(int, int)
-    # Double click in that layer: type the volume, with no time field.
     point_volume_dialog_requested = Signal(int)
-    # uid -- right click near an inherited point.
     point_delete_requested = Signal(int)
-    # uid -- double click on a line of either kind. Same signal and same dialog
-    # as TimelineGameplay's: a green line's SV and a red line's BPM are the same
-    # edit seen from two views, and both can be retimed there.
     timing_line_edit_requested = Signal(int)
-    # list[uid] -- Delete/Backspace with green lines selected. One signal for
-    # the whole selection so the owner can push a single undo step.
     points_delete_requested = Signal(object)
-    # New window_ms after a Ctrl+wheel zoom -- see TimelineGameplay.zoom_changed.
     zoom_changed = Signal(float)
 
-    # Twice the chart views' limit: an SV sweep is read across a whole section,
-    # a note pattern is not. This was already true before the shared axis was
-    # extracted -- it is a deliberate difference, not drift.
     MAX_WINDOW_MS = 120000.0
 
-    # See TimelineGameplay.DESIGN_HEIGHT: the height the graph's margins were
-    # measured at. MIN_HEIGHT is this view's floor outside the gimmick page,
-    # and is below it, so a short view scales its margins down rather than
-    # keeping 56 designed pixels of them in a 120px band.
     DESIGN_HEIGHT = TimelineGameplay.DESIGN_HEIGHT
     MIN_HEIGHT = TimelineGameplay.MIN_HEIGHT
 
@@ -166,14 +113,7 @@ class SVEditorView(TimeAxisMixin, QWidget):
         self.current_time = 0.0
         self.window_ms = 4000.0
         self.snap_divisor = 4
-        # "select" mirrors TimelineGameplay's default; changed only by this
-        # view's own tool row entry (global, per the Editor page's tool
-        # rows), never anything else.
         self.tool = "select"
-        # Set true only for the Kiai and Sound Volume layer (MainWindow.
-        # _add_editor_view). Switches the vertical axis, the connected curve
-        # and vertical drags from SV to a plain 0-100 volume percentage; the
-        # red/green/yellow line placement itself is unchanged.
         self.volume_mode = False
 
         self.drag_start_x: float | None = None
@@ -182,61 +122,32 @@ class SVEditorView(TimeAxisMixin, QWidget):
         self.wheel_accumulator = 0.0
         self.last_rendered_time = -1.0
         self._drag_point: TimingPoint | None = None
-        self._drag_axis: str = "time"  # "time" or "value", set by _begin_point_drag
+        self._drag_axis: str = "time"
         self._last_drag_value: float | None = None
-        # Paint caches, rebuilt per edit rather than per frame -- see
-        # _rebuild_caches for why that distinction is load-bearing.
-        # Milliseconds this view shows SV for, or None to show every point.
-        # The gimmick page's three SV layers each own one structure's SV --
-        # see MainWindow._sv_layer_times -- and set this to the timestamps of
-        # the objects they belong to. Only inherited points survive the filter,
-        # which is also why those layers draw green where the plain SV editor
-        # draws yellow: the red line sharing the millisecond is not in the view.
-        #
-        # `point_times_for` derives it from the document on every refresh, which
-        # is what keeps it honest: an edit anywhere can add the very object a
-        # layer is keyed to, and refreshes arrive from several paths.
         self.point_times: set[int] | None = None
         self.point_times_for = None
         self._visible_points: list[TimingPoint] = []
-        # Write the BPM beside each red line. Off in the barline SV layer: the
-        # number belongs next to the lines themselves, which is layer 3, and a
-        # barline gimmick puts thousands of them in one window.
         self.show_bpm_labels = True
         self._series: list[tuple[float, float]] = []
         self._series_times: list[float] = []
-        # Effective volume over time, used only when volume_mode is True. Kept
-        # separate from _series/_series_times rather than repurposing them:
-        # SV resolution resets to 1.0x at an uninherited point, volume does
-        # not (every point, red or green, carries its own .volume), so the
-        # two curves are built by different rules from the same points.
         self._volume_series: list[tuple[float, float]] = []
         self._volume_series_times: list[float] = []
         self._line_kinds: dict[float, str] = {}
         self._line_kind_times: list[float] = []
         self._bpm_at: dict[float, float] = {}
         self._beat_points: list[TimingPoint] = []
-        # What the caches above were last built from -- see set_timing_points.
         self._cache_key = None
         self._cache_len = -1
-        # Vertical scale, refitted to the visible SV on every paint. Starts at
-        # the historical fixed window so an empty view still looks sensible.
         self.autoscale = True
         self.scale_min = SV_VISUAL_MIN
         self.scale_max = SV_VISUAL_MAX
-        # Rubber-band selection over a time range (select tool, empty space).
-        # Kept separate from drag_anchor_time, which is function mode's range.
         self.select_anchor_time: float | None = None
         self.select_mouse_x = 0.0
         self.auto_scroll_timer = QTimer(self)
         self.auto_scroll_timer.setInterval(16)
         self.auto_scroll_timer.timeout.connect(self._auto_scroll_selection)
-        # uids of inherited points picked in select mode, so Delete/Backspace
-        # and Ctrl+C have something to act on.
         self.selected_uids: set[int] = set()
 
-        # Ghost preview of the green line a click would place: needs mouse
-        # tracking, since plain mouseMoveEvent only fires with a button held.
         self.setMouseTracking(True)
         self._hover_time: float | None = None
         self._hover_sv: float | None = None
@@ -245,19 +156,8 @@ class SVEditorView(TimeAxisMixin, QWidget):
 
         self.setMinimumHeight(self.MIN_HEIGHT)
         self.setFocusPolicy(Qt.StrongFocus)
-        # paintEvent opens with an opaque fill of the whole rect, so nothing
-        # behind this widget is ever seen. Without the attribute Qt did not
-        # know that, and on every frame repainted what sits underneath --
-        # the EditorViewFrame's stylesheet (a rounded, bordered rect drawn
-        # through QStyleSheetStyle) and the scroll viewport -- only to cover
-        # it again. Measured: over half of a six-chart Editor frame was Qt's
-        # own work in processEvents, not these paintEvents. If a paintEvent
-        # here ever stops filling its whole rect, this has to go with it, or
-        # stale pixels show through. Below 100% View opacity it still fills
-        # everything: `paint_view_ground` lays the backdrop under it itself.
         self.setAttribute(Qt.WA_OpaquePaintEvent, True)
 
-    # -- data ----------------------------------------------------------------
 
     def restyle_pens(self) -> None:
         """The graph's pens, built once. Through `theme.screen`, so on NSO's
@@ -265,18 +165,12 @@ class SVEditorView(TimeAxisMixin, QWidget):
         shade deeper. Rebuilt on a theme switch (retheme)."""
         self.red_pen = QPen(QColor(255, 90, 90, 230), 2)
         self.green_pen = QPen(theme.screen_rgba(90, 225, 130, 230), 2)
-        # Both kinds share this millisecond -- same convention the timing
-        # overview bar already uses for its markers.
         self.yellow_pen = QPen(theme.screen_rgba(255, 212, 0, 235), 2)
         self.selected_pen = QPen(theme.screen_rgba(255, 255, 255, 240), 3)
         self.ghost_pen = QPen(theme.screen_rgba(140, 255, 185, 130), 2, Qt.DashLine)
         self.graph_pen = QPen(theme.screen_rgba(140, 255, 185, 210), 2)
         self.range_brush = QColor(190, 195, 205, 40)
         self.label_pen = QPen(theme.screen_rgba(225, 230, 240, 235), 1)
-        # The numbers on the graph, as the approved mockup draws them: the app
-        # font, bold, and the SV or volume values in the theme's accent so they
-        # read apart from the line labels. Kept off the painter's own font,
-        # which the shared cursor readout also uses.
         self.label_font = value_label_font(self.font())
         self.value_pen = QPen(theme.screen("#ff9dcc"), 1)
         self.cursor_pen = QPen(theme.screen("#ffffff"), 2)
@@ -291,7 +185,6 @@ class SVEditorView(TimeAxisMixin, QWidget):
         if self.point_times_for is not None:
             self.point_times = self.point_times_for(document)
         self.set_timing_points(document.timing_points)
-        # Points deleted elsewhere must not stay "selected" forever.
         live = {point.uid for point in self.timing_points}
         self.selected_uids &= live
         self.update()
@@ -302,19 +195,6 @@ class SVEditorView(TimeAxisMixin, QWidget):
             self.sorted_points_for(points) if self.sorted_points_for is not None
             else sorted_by_time(points)
         )
-        # Every edit refreshes every gimmick layer, and placing a note changes no
-        # timing point at all -- yet each SV layer rebuilt its caches from the
-        # whole list: 71ms of a 192ms placement on a 21k-point gimmick map.
-        # Skip the rebuild when nothing it reads has changed. The key is the
-        # points' own fields rather than an edit counter, because TimingPoint
-        # is mutable and edited in place (set_kiai, set_sv, drags), and a
-        # counter some path forgot to bump would leave a layer silently stale.
-        # ~2.5ms to build at that size, against ~18ms per layer skipped.
-        #
-        # A changed point count cannot match, so it rebuilds without paying for
-        # the key: building it anyway made every fake slider placement -- which
-        # always inserts points -- 23ms slower than no skip at all. The key is
-        # then built on the next same-length refresh, costing one rebuild there.
         if len(self.timing_points) != self._cache_len:
             self._cache_len = len(self.timing_points)
             self._cache_key = None
@@ -352,20 +232,9 @@ class SVEditorView(TimeAxisMixin, QWidget):
                 if not point.uninherited and round(point.time) in self.point_times
             ]
         )
-        # Only one of these two series is ever read -- `_draw_sv_curve` picks
-        # `_volume_series` in volume_mode and `_series` otherwise, and
-        # `volume_mode` is set once at construction and never toggled, so the
-        # other one is dead weight on every refresh. Same reasoning as
-        # `_bpm_at` below: built only where it is read. `sv_series()` (test
-        # only) returns `[]` on a volume_mode view as a result -- it was never
-        # meaningful there anyway.
         kinds: dict[float, set[bool]] = {}
         if self.volume_mode:
             self._series, self._series_times = [], []
-            # Effective volume: unlike SV, every point (red or green) carries
-            # its own value and none of them reset it, so this is a plain
-            # last-in-file-order-wins fold over the same points, iterated in
-            # `self.timing_points`' sorted (stable) order.
             by_time_volume: dict[float, float] = {}
             for point in self._visible_points:
                 kinds.setdefault(point.time, set()).add(point.uninherited)
@@ -378,28 +247,15 @@ class SVEditorView(TimeAxisMixin, QWidget):
             for point in self._visible_points:
                 kinds.setdefault(point.time, set()).add(point.uninherited)
                 if point.uninherited and point.time in by_time:
-                    # An inherited point already claimed this millisecond; a red
-                    # line stacked with a green one does not reset it back to 1.0x.
                     continue
                 by_time[point.time] = point.sv_multiplier
             self._series = sorted(by_time.items())
             self._series_times = [time_ms for time_ms, _sv in self._series]
-        # Keyed by the point's exact time, not by a rounded millisecond: this
-        # is where the line is *drawn*, and a point at 4845.4 rounded to 4845
-        # drew half a millisecond away from the note it belongs to -- invisible
-        # at chart zoom, a third of the view at the 20ms floor, which is where
-        # gimmick work happens. Rounding also merged two points half a
-        # millisecond apart into one line.
         self._line_kinds = {
             time_ms: "yellow" if len(flags) > 1 else "red" if True in flags else "green"
             for time_ms, flags in kinds.items()
         }
         self._line_kind_times = sorted(self._line_kinds)
-        # Only built where it is read, and reading `.bpm` once per point
-        # rather than twice: it is a division behind a property, this runs for
-        # every point in every SV view on every refresh, and a gimmick map
-        # carries tens of thousands of them. The label pass is the only
-        # consumer, so a view that does not draw labels does not pay for it.
         self._bpm_at = {}
         if self.show_bpm_labels:
             for point in self.timing_points:
@@ -408,28 +264,14 @@ class SVEditorView(TimeAxisMixin, QWidget):
                 bpm = point.bpm
                 if bpm:
                     self._bpm_at[point.time] = bpm
-        # The red lines on their own. active_uninherited_at steps back over
-        # inherited points one at a time, and this view's whole subject matter
-        # is maps with thousands of them between two red lines -- asking it
-        # against the full list, once per curve segment per frame, was the SV
-        # editor's entire paint cost.
         self._beat_points = (
             self.uninherited_points_for(self.timing_points) if self.uninherited_points_for is not None
             else uninherited_points(self.timing_points)
         )
-        # Their times alone, so _draw_sv_curve can tell when its walk leaves
-        # the current section with one C-level bisect instead of asking
-        # active_timing again for every segment.
         self._beat_times = [point.time for point in self._beat_points]
         if self.volume_mode:
-            # Volume is a plain 0-100% scale, never the log SV ladder -- set
-            # here too (not only in update_scale) so a mouse handler that
-            # reads scale_min/max between paints never sees a stale SV range.
             self.scale_min, self.scale_max = 0.0, 100.0
         elif self.autoscale:
-            # The ceiling follows the whole document, not the visible window: a
-            # bound refitted per frame moved every time a fast point crossed
-            # the view edge, which read as the graph flickering while scrolling.
             highest = max((sv for _time_ms, sv in self._series), default=1.0)
             self.scale_max = max(SV_VISUAL_MAX, sv_bound_above(highest))
 
@@ -439,7 +281,7 @@ class SVEditorView(TimeAxisMixin, QWidget):
 
     def set_tool(self, tool: str) -> None:
         self.tool = tool
-        self.update()  # the green line ghost; see TimelineGameplay.set_tool
+        self.update()
 
     def line_kinds(self) -> dict[float, str]:
         """{millisecond: "red" | "green" | "yellow"} for the vertical lines, cached per edit.
@@ -460,7 +302,6 @@ class SVEditorView(TimeAxisMixin, QWidget):
             key=lambda point: (point.time, point.uid),
         )
 
-    # -- SV <-> vertical position ----------------------------------------------
 
     def _margin_scale(self) -> float:
         """How much of the designed margins this view's height can afford.
@@ -481,8 +322,6 @@ class SVEditorView(TimeAxisMixin, QWidget):
         low, high = self.scale_min, self.scale_max
         clamped = max(low, min(high, sv))
         if self.volume_mode:
-            # Linear 0-100%, not log SV -- math.log(0) would crash here, and a
-            # log scale has no meaning for a volume percentage anyway.
             ratio = (clamped - low) / (high - low)
         else:
             ratio = (math.log(clamped) - math.log(low)) / (math.log(high) - math.log(low))
@@ -507,8 +346,6 @@ class SVEditorView(TimeAxisMixin, QWidget):
         ratio = (bottom - y) / max(1.0, bottom - top)
         if self.volume_mode:
             return low + max(0.0, min(1.0, ratio)) * (high - low)
-        # Clamped in log space: a cursor thrown far off the widget would
-        # otherwise overflow math.exp before anything got to bound it.
         return math.exp(min(math.log(SV_SCALE_CEILING), max(
             math.log(SV_SCALE_FLOOR),
             math.log(low) + ratio * (math.log(high) - math.log(low)))))
@@ -552,15 +389,6 @@ class SVEditorView(TimeAxisMixin, QWidget):
         return self._series
 
     def _nearest_inherited(self, x: float, radius_px: float = 20.0) -> TimingPoint | None:
-        # Hit-testing follows what is drawn, or a filtered layer would grab and
-        # edit a point it never showed.
-        #
-        # `<=` on the tie, not `<`: two green lines can share one exact
-        # millisecond -- a converter's own SV stacked on the chart's, kept
-        # rather than deduped so the layer has no gaps -- and `_visible_points`
-        # is stable-sorted from insertion order, so the last of an exact tie is
-        # the one osu! actually reads. Picking the first instead grabbed and
-        # showed the superseded line while the effective one sat under it.
         best = None
         best_distance = None
         for point in self._visible_points:
@@ -628,7 +456,6 @@ class SVEditorView(TimeAxisMixin, QWidget):
         distance = math.hypot(pos.x() - dot.x(), pos.y() - dot.y())
         return "value" if distance <= SV_DOT_HIT_RADIUS_PX else "time"
 
-    # -- mouse -----------------------------------------------------------------
 
     def mouseDoubleClickEvent(self, event) -> None:
         """Double click any line to retype its SV (or BPM) and its time.
@@ -644,9 +471,6 @@ class SVEditorView(TimeAxisMixin, QWidget):
             super().mouseDoubleClickEvent(event)
             return
         if self.volume_mode:
-            # Same rule as the drag above: this layer types a volume, and the
-            # generic line dialog would have offered a time field that must not
-            # be there.
             self.point_volume_dialog_requested.emit(point.uid)
         else:
             self.timing_line_edit_requested.emit(point.uid)
@@ -655,14 +479,8 @@ class SVEditorView(TimeAxisMixin, QWidget):
     def _begin_point_drag(self, point: TimingPoint, axis: str, press_y: float = 0.0) -> None:
         self._drag_point = point
         self._drag_axis = axis
-        # A value drag is relative to where it was pressed -- see
-        # SV_DRAG_STEP. Held here because the point is replaced on every edit.
         self._drag_press_y = press_y
         self._drag_start_sv = point.sv_multiplier
-        # See mouseMoveEvent: what the last emitted value-drag step was, so a
-        # fresh drag does not inherit the previous one's and skip its own
-        # first, genuinely-new step. The SV it starts at counts as sent, so a
-        # press that never moves emits nothing.
         self._last_drag_value = None if self.volume_mode else self._drag_start_sv
         self.selected_uids = {point.uid}
         self.grabMouse()
@@ -670,10 +488,6 @@ class SVEditorView(TimeAxisMixin, QWidget):
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.RightButton:
-            # A drag-selection (function-range or select-mode rubber-band) is
-            # live and this press landed on the page's timing bar rather than
-            # in the view: scrub the playhead there instead of deleting a
-            # point, the same reasoning as TimelineGameplay.mousePressEvent.
             if (self.drag_anchor_time is not None or self.select_anchor_time is not None) and (
                 self._press_is_on_timing_bar(event.globalPosition().toPoint())
             ):
@@ -683,7 +497,6 @@ class SVEditorView(TimeAxisMixin, QWidget):
                 return
             point = self._nearest_inherited(event.position().x())
             if point is not None and point.uid in self.selected_uids:
-                # On a selected point, right click is Delete: all of them.
                 self.points_delete_requested.emit([p.uid for p in self.selected_points()])
             elif point is not None:
                 self.point_delete_requested.emit(point.uid)
@@ -693,9 +506,6 @@ class SVEditorView(TimeAxisMixin, QWidget):
             return
 
         if self.tool in ("function", "kiai", "volume"):
-            # Same gesture for all three: drag a range, then the owner decides
-            # what to do with it. Kiai and Volume are the Kiai and Sound Volume
-            # layer's tools -- see MainWindow._sv_range_action.
             self.drag_start_x = event.position().x()
             self.drag_mouse_x = self.drag_start_x
             self.drag_anchor_time = self.time_for_x(self.drag_start_x)
@@ -705,11 +515,6 @@ class SVEditorView(TimeAxisMixin, QWidget):
             return
 
         if self.tool == "green_line":
-            # Landing on an existing green line adjusts it (drag its SV) the
-            # same way select mode does, instead of stacking a second point
-            # on top of it -- one inherited point per millisecond is the rule
-            # the owner enforces anyway, so placing here could only ever have
-            # replaced what was already there.
             existing = self._nearest_inherited(event.position().x())
             if existing is not None:
                 self._begin_point_drag(existing, self._drag_axis_for_click(existing, event.position()),
@@ -717,24 +522,12 @@ class SVEditorView(TimeAxisMixin, QWidget):
                 event.accept()
                 return
             time_ms = self._placement_time(event.position().x())
-            # Quantized like a drag (SV_DRAG_STEP): a placed line otherwise
-            # landed at whatever float the pixel mapped to -- 1.2371... -- and
-            # the ghost promised a rounder value than the click delivered.
             sv = round(self._y_to_sv(event.position().y(), self._graph_top(), self._graph_bottom())
                        / SV_DRAG_STEP) * SV_DRAG_STEP
             self.point_add_requested.emit(time_ms, sv)
             event.accept()
             return
 
-        # select: click a line (green or red) to select it and drag it. A
-        # click on a green line's own value dot adjusts its SV (vertical);
-        # anywhere else along the line retimes it (horizontal) instead -- see
-        # _drag_axis_for_click. On empty space, start a rubber-band selection
-        # over a time range instead -- and clear what was selected, so a
-        # plain click deselects.
-        # scale: the same rubber band and nothing else -- no line is grabbed,
-        # so a drag that starts on one still selects -- and the release scales
-        # what it caught (owner, 2026-10-19: "a selection tool in itself").
         point = self._nearest_point(event.position().x()) if self.tool != "scale" else None
         if point is not None:
             self._begin_point_drag(point, self._drag_axis_for_click(point, event.position()),
@@ -808,27 +601,13 @@ class SVEditorView(TimeAxisMixin, QWidget):
         if self._drag_point is not None:
             if self._drag_axis == "value":
                 if self.volume_mode:
-                    # _y_to_sv is linear 0-100 here (see update_scale), so the
-                    # number already is a volume percentage -- already coarse
-                    # enough (100 steps) that the SV_DRAG_STEP problem below
-                    # barely reaches it, but the same skip is free to apply.
                     value = round(self._y_to_sv(
                         event.position().y(), self._graph_top(), self._graph_bottom()))
                 else:
-                    # One SV_DRAG_STEP per pixel from the press, not the log
-                    # axis under the cursor: a pixel of that axis is 0.03x at
-                    # 1.0x and more above it, so an absolute drag skipped most
-                    # of the steps it was rounded to.
                     moved = round(self._drag_press_y - event.position().y())
-                    # Unmoved, the typed 8-decimal value stays as it was
-                    # rather than being snapped to 0.01 by a jittery click.
                     value = self._drag_start_sv if moved == 0 else round(max(
                         SV_SCALE_FLOOR, min(SV_SCALE_CEILING, (round(
                             self._drag_start_sv / SV_DRAG_STEP) + moved) * SV_DRAG_STEP)), 2)
-                # A mouse delivers far more move events than this many steps
-                # actually exist across a typical drag range -- most of them
-                # would otherwise ask for the exact value already in force.
-                # See SV_DRAG_STEP for what skipping that costs elsewhere.
                 if value != self._last_drag_value:
                     self._last_drag_value = value
                     if self.volume_mode:
@@ -836,17 +615,11 @@ class SVEditorView(TimeAxisMixin, QWidget):
                     else:
                         self.point_sv_edit_requested.emit(self._drag_point.uid, value)
             else:
-                # Same rule as placement: in a layer keyed to its own objects,
-                # a line dragged between them would vanish from the layer that
-                # was dragging it.
                 self.point_time_edit_requested.emit(
                     self._drag_point.uid, self._placement_time(event.position().x())
                 )
             self.update()
             return
-        # Ghost preview: only green-line mode has something to preview, but
-        # the cursor millisecond is drawn in every mode -- see
-        # TimelineGameplay.mouseMoveEvent for why the repaint is unconditional.
         self._hover_time = self.time_for_x(event.position().x())
         self._hover_sv = round(self._y_to_sv(event.position().y(), self._graph_top(), self._graph_bottom())
                                / SV_DRAG_STEP) * SV_DRAG_STEP
@@ -861,10 +634,6 @@ class SVEditorView(TimeAxisMixin, QWidget):
 
     def mouseReleaseEvent(self, event) -> None:
         if event.button() == Qt.RightButton:
-            # A right release only ever matters here as the end of a
-            # bar-scrub (see mousePressEvent above) -- it must never fall
-            # through to the generic release logic below, which would end
-            # whatever drag a left button is still holding open.
             self._bar_scrubbing = False
             event.accept()
             return
@@ -872,11 +641,6 @@ class SVEditorView(TimeAxisMixin, QWidget):
             self.releaseMouse()
             a, b = sorted((self.drag_anchor_time, self.time_for_x(self.drag_mouse_x)))
             if self.tool == "kiai":
-                # A kiai section starts and ends on the grid the mapper is
-                # looking at, not on whatever fraction of a millisecond the
-                # cursor happened to be over -- and `snap_ms` is also where
-                # Ctrl means "whole milliseconds instead", which is the
-                # override this tool needs for sections that dodge a line.
                 a, b = self.snap_ms(a), self.snap_ms(b)
             self.drag_start_x = None
             self.drag_anchor_time = None
@@ -897,12 +661,9 @@ class SVEditorView(TimeAxisMixin, QWidget):
             self.releaseMouse()
             self._drag_point = None
 
-    # -- keyboard --------------------------------------------------------------
 
     def keyPressEvent(self, event) -> None:
         if event.key() == Qt.Key_Escape:
-            # See TimelineGameplay.keyPressEvent: an Esc with nothing selected
-            # is the window's, for leaving the editor.
             if self.selected_uids:
                 self.selected_uids.clear()
                 self.update()
@@ -931,7 +692,6 @@ class SVEditorView(TimeAxisMixin, QWidget):
 
         super().keyPressEvent(event)
 
-    # -- paint -------------------------------------------------------------
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
@@ -961,29 +721,16 @@ class SVEditorView(TimeAxisMixin, QWidget):
         self._draw_scale_guides(painter, top, bottom)
 
         pens = {"red": self.red_pen, "green": self.green_pen, "yellow": self.yellow_pen}
-        # Only scanned when something is actually selected: during playback --
-        # the case that has to stay cheap on a map with thousands of points --
-        # nothing is.
         selected_times = (
             {point.time for point in self.timing_points if point.uid in self.selected_uids}
             if self.selected_uids
             else frozenset()
         )
 
-        # Slice to the window rather than testing every timestamp for
-        # visibility: a gimmick map has tens of thousands, and this runs at the
-        # playback frame rate in every open SV view.
         first = bisect_left(self._line_kind_times, start_time - self.window_ms * 0.1)
         after_last = bisect_right(self._line_kind_times, end_time + self.window_ms * 0.1)
-        # A barline gimmick stacks thousands of lines within one window, most of
-        # them on the same pixel column: skip a repeat of the same kind at the
-        # same x, and space the BPM labels like the SV ones already are.
         last_drawn: tuple[int, str] | None = None
         previous_x = -1e9
-        # Every line runs the full height, so they are painted into one row,
-        # with the same pens and antialiasing, and the row is stretched down
-        # in one blit. Drawn each, a translucent 1px column rasterises row by
-        # row: mekurume [eclosion]'s 467 a frame were 2.7ms of the graph.
         row = QImage(self.width(), 1, QImage.Format_ARGB32_Premultiplied)
         row.fill(Qt.transparent)
         lines = QPainter(row)
@@ -1000,7 +747,6 @@ class SVEditorView(TimeAxisMixin, QWidget):
             if not selected and last_drawn == (round(x), kind):
                 continue
             last_drawn = (round(x), kind)
-            # Reaching past the row on both sides: no end caps in it.
             if selected:
                 lines.setPen(self.selected_pen)
                 lines.drawLine(round(x), -4, round(x), 4)
@@ -1065,25 +811,14 @@ class SVEditorView(TimeAxisMixin, QWidget):
         contain. Dots mark the real points, so the line is never mistaken for a
         claim that SV ramps continuously between them.
         """
-        # In volume_mode this plots effective volume (carried forward from
-        # each point's own .volume, never reset by an uninherited point) --
-        # see _rebuild_caches -- rather than effective SV. Same step/diagonal
-        # drawing rules either way: a volume sweep generated by the Volume
-        # tool (2d) is eased between existing points exactly like an SV sweep,
-        # so the same visual makes the easing shape readable.
         series = self._volume_series if self.volume_mode else self._series
         series_times = self._volume_series_times if self.volume_mode else self._series_times
         if not series:
             return
 
-        # Sliced by bisect, not by filtering the whole series three times: this
-        # runs per frame per view, and a gimmick map carries tens of thousands
-        # of points.
         margin = self.window_ms * 0.1
         first = bisect_left(series_times, start_time - margin)
         after_last = bisect_right(series_times, end_time + margin)
-        # Anchor to the neighbours just outside the window, or the curve would
-        # start and end abruptly at the view edges as it scrolls.
         visible = series[max(0, first - 1):min(len(series), after_last + 1)]
         if not visible:
             return
@@ -1094,22 +829,8 @@ class SVEditorView(TimeAxisMixin, QWidget):
         if len(points) == 1:
             painter.drawLine(QPointF(0.0, points[0].y()), QPointF(float(self.width()), points[0].y()))
         else:
-            # Beyond the outermost points there is nothing to interpolate
-            # toward, so the line runs flat out to the view edges.
             painter.drawLine(QPointF(0.0, points[0].y()), points[0])
             painter.drawLine(points[-1], QPointF(float(self.width()), points[-1].y()))
-            # A gap of at least two whole beats between consecutive points
-            # isn't a ramp the document defined -- SV physically holds its
-            # value until the next point, so draw that literally (flat, then
-            # a riser) instead of a diagonal implying a gradual change.
-            # Closer points keep the diagonal, which is what makes a
-            # generated sweep's easing shape (linear/sin/exponential/...)
-            # readable in the first place.
-            # `visible` is time-ordered, so the beat section only moves
-            # forward -- but this asked active_timing for every single
-            # segment, which profiling caught at 219 lookups per frame across
-            # the gimmick page's SV bands, each one a binary search plus a
-            # backward walk. Hold the section until the walk leaves it.
             beat_length = 0.0
             section_expires = -math.inf
             for i in range(1, len(points)):
@@ -1135,12 +856,6 @@ class SVEditorView(TimeAxisMixin, QWidget):
             if -20 <= point.x() <= self.width() + 20:
                 painter.drawEllipse(point, 2.5, 2.5)
 
-        # One label per point is unreadable once a sweep is dense -- the text
-        # overlaps into a smear and costs a drawText per point per frame. Label
-        # only a point that stands clear of its *predecessor*, which is a
-        # property of the pair: chaining from the last label instead made which
-        # points got labelled depend on where the window happened to start, so
-        # they blinked on and off as the view scrolled.
         painter.save()
         painter.setFont(self.label_font)
         painter.setPen(self.value_pen)

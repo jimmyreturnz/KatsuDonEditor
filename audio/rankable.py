@@ -21,7 +21,6 @@ from pathlib import Path
 MAX_KBPS = {".mp3": 192, ".ogg": 208}
 MIN_KBPS = 128
 MAX_RATE = 48000
-# What is written: under the cap with room for an ABR encoder to overshoot.
 WRITE_CAP_KBPS = 184
 MP3_STEPS = (32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192)
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -49,7 +48,6 @@ def probe(path: Path) -> AudioInfo | None:
     try:
         data = json.loads(done.stdout)
         stream = data["streams"][0]
-        # The container's figure is the file's average; a stream's own can be absent (VBR).
         rate = data.get("format", {}).get("bit_rate") or stream.get("bit_rate")
         return AudioInfo(stream["codec_name"], float(rate) / 1000 if rate else None,
                          int(stream["sample_rate"]), int(stream["channels"]))
@@ -82,9 +80,8 @@ def target_kbps(source: Path | None, suffix: str = ".mp3") -> int:
     cap = min(WRITE_CAP_KBPS, MAX_KBPS.get(suffix, WRITE_CAP_KBPS))
     if info is None or info.kbps is None:
         return cap
-    wanted = int(info.kbps * 0.98)  # container overhead counts toward the average
+    wanted = int(info.kbps * 0.98)
     if suffix == ".mp3":
-        # CBR only comes in these steps; anything between rounds *up*, over the cap.
         return max((rate for rate in MP3_STEPS if rate <= min(cap, wanted)), default=MP3_STEPS[0])
     return max(32, min(cap, wanted))
 
@@ -100,7 +97,7 @@ def convert(source: Path, stem: Path) -> Path:
     suffix = source.suffix.lower() if source.suffix.lower() in rate_render.ENCODERS else ".mp3"
     info = probe(source)
     target = stem.with_name(stem.name + suffix)
-    if target.exists():  # -n would refuse, and the cleanup below must not delete what is not ours
+    if target.exists():
         raise RuntimeError(f"{target.name} already exists")
     rate = min(info.sample_rate, MAX_RATE) if info else 44100
     codec = rate_render.ENCODERS[suffix]

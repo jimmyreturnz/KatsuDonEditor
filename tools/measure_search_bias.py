@@ -33,16 +33,16 @@ import sys
 
 sys.path.insert(0, __file__.rsplit("tools", 1)[0])
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication
 
-from audio import audio_engine  # noqa: E402
-from audio.audio_engine import (  # noqa: E402
+from audio import audio_engine
+from audio.audio_engine import (
     CHANNELS, GRAIN_FRAMES, SAMPLE_RATE, SEARCH_FRAMES, SEQUENCE_FRAMES,
     TimeStretcher, downmix_to_mono,
 )
 
 sys.path.insert(0, __file__.rsplit("tools", 1)[0] + "tools")
-from measure_stretch_quality import decode  # noqa: E402
+from measure_stretch_quality import decode
 
 SECONDS = 20.0
 

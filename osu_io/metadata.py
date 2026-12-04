@@ -8,10 +8,7 @@ one goes at the end of its section, and a missing section is added before
 """
 from __future__ import annotations
 
-# The beatmapset's own fields, the same in every difficulty. Version is the
-# difficulty's name, and BeatmapID/BeatmapSetID belong to the website.
 SET_KEYS = ("Title", "TitleUnicode", "Artist", "ArtistUnicode", "Creator", "Source", "Tags")
-# osu!'s submission limit, spaces included (owner, 2026-10-18).
 TAGS_LIMIT = 1000
 
 
@@ -64,7 +61,6 @@ def with_keys(lines: list[str], section: str, values: dict[str, str], ending: st
         block = [f"[{section}]{ending}", *(f"{k}:{v}{ending}" for k, v in pending.items()), ending]
         return lines[:at] + block + lines[at:]
     end = len(lines) if end is None else end
-    # Before the blank lines separating this section from the next.
     while end > start + 1 and not lines[end - 1].strip():
         end -= 1
     return lines[:end] + [f"{k}:{v}{ending}" for k, v in pending.items()] + lines[end:]
@@ -84,7 +80,6 @@ def without_key(lines: list[str], section: str, key: str) -> list[str]:
     return out
 
 
-# Characters Windows will not put in a file name; osu! drops them the same way.
 _UNSAFE = set('\/:*?"<>|')
 
 

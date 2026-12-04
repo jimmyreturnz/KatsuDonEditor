@@ -36,19 +36,12 @@ from PySide6.QtWidgets import (
 
 from audio.audio_engine import SAMPLE_RATE, TrackPlayer
 
-# 120 BPM. Fast enough to gather taps quickly, slow enough that nobody has to
-# rush, and the half-interval (250ms) is a wide enough window that a tap can
-# never be attributed to the wrong click.
 CLICK_INTERVAL_MS = 500
 TRACK_SECONDS = 30
 LEAD_IN_MS = 1000
 
-# The first taps are people finding the beat, not measuring it.
 WARMUP_TAPS = 2
 MINIMUM_TAPS = 8
-# Quaver refuses a calibration whose spread is above 25ms; so does this. The
-# spread is measured robustly (see `suggest_offset`), so the threshold means
-# "the typical tap misses by more than this", not "one tap did".
 MAXIMUM_SPREAD_MS = 25.0
 
 
@@ -69,9 +62,6 @@ def write_click_track(path: Path) -> None:
         into = offset % interval if offset >= 0 else -1
         value = 0
         if 0 <= into < blip:
-            # A sharp attack with a fast decay: the ear locates the onset of
-            # this far more precisely than that of a soft tone, and the whole
-            # measurement is an onset comparison.
             decay = math.exp(-into / (blip * 0.25))
             value = int(20000 * decay * math.sin(2.0 * math.pi * 1500.0 * into / SAMPLE_RATE))
         frames += struct.pack("<hh", value, value)
@@ -94,10 +84,6 @@ def click_error_ms(position_ms: float) -> float:
     return offset - nearest
 
 
-# Keys that mean something other than "tap". Escape closes, Tab would move
-# focus, and a modifier held down on its own is not a tap -- everything else
-# counts, because the point of taking any key is that nobody has to think about
-# which one.
 NON_TAP_KEYS = frozenset({
     Qt.Key_Escape, Qt.Key_Tab, Qt.Key_Backtab,
     Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_AltGr, Qt.Key_Meta,
@@ -120,13 +106,7 @@ def suggest_offset(errors: list[float]) -> tuple[float | None, float, str]:
     usable = errors[WARMUP_TAPS:]
     if len(usable) < MINIMUM_TAPS:
         return None, 0.0, "more"
-    # Median, not mean: one badly missed tap should not drag the answer.
     offset = statistics.median(usable)
-    # And the spread has to be robust for the same reason, or the gate undoes
-    # what the median just did -- a standard deviation over a single fumbled tap
-    # in an otherwise steady run reads as "too inconsistent" and throws away a
-    # perfectly good calibration. Median absolute deviation, scaled so it means
-    # the same thing as a standard deviation on well-behaved taps.
     spread = statistics.median([abs(value - offset) for value in usable]) * 1.4826
     if spread > MAXIMUM_SPREAD_MS:
         return None, spread, "spread"
@@ -148,8 +128,6 @@ class OffsetCalibrationDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(self.tr("Calibrate music offset"))
         self.setMinimumWidth(420)
-        # Keys have to reach `keyPressEvent`, so the dialog itself is the only
-        # thing that may hold focus; every button below is set to NoFocus.
         self.setFocusPolicy(Qt.StrongFocus)
         self.result_offset: int | None = None
         self._errors: list[float] = []
@@ -201,19 +179,14 @@ class OffsetCalibrationDialog(QDialog):
         self.apply_button.clicked.connect(self._apply)
         self.buttons.rejected.connect(self.reject)
         layout.addWidget(self.buttons)
-        # Every button, including the two inside the button box. A button that
-        # can hold focus is a button that swallows the tap that focused it.
         for button in self.findChildren(QPushButton):
             button.setFocusPolicy(Qt.NoFocus)
         self._refresh()
 
     def showEvent(self, event) -> None:
-        # Every button is NoFocus, so on open nothing held focus and taps went
-        # nowhere until a click landed on the dialog itself.
         super().showEvent(event)
         self.setFocus(Qt.OtherFocusReason)
 
-    # -- playback -------------------------------------------------------------
 
     def _position_reported(self, position_ms: float) -> None:
         self._last_position = position_ms
@@ -238,7 +211,6 @@ class OffsetCalibrationDialog(QDialog):
         self.player.setPosition(0.0)
         self._refresh()
 
-    # -- taps -----------------------------------------------------------------
 
     def event(self, event) -> bool:
         """Take every tap key back from the application-wide shortcuts.
@@ -257,9 +229,6 @@ class OffsetCalibrationDialog(QDialog):
         return super().event(event)
 
     def keyPressEvent(self, event) -> None:
-        # Enter must not close the dialog through the default button while
-        # someone is tapping, so it taps like everything else; only Escape gets
-        # out, and `is_tap_key` is what keeps it that way.
         if is_tap_key(event.key()):
             if not event.isAutoRepeat():
                 self._tap()
@@ -298,7 +267,6 @@ class OffsetCalibrationDialog(QDialog):
         self.result_offset = int(round(offset))
         self.accept()
 
-    # -- teardown -------------------------------------------------------------
 
     def done(self, result: int) -> None:
         self.player.shutdown()

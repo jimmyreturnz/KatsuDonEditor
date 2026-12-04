@@ -57,7 +57,6 @@ class NoteOpacityPreviewTests(unittest.TestCase):
         painter = QPainter(image)
         gui.paint_note_preview(painter, image.rect(), TaikoSkin(None), 70)
         painter.end()
-        # A note column and the spinner band both landed pixels.
         self.assertNotEqual(image.pixelColor(40, 32).alpha(), 0)
         self.assertNotEqual(image.pixelColor(40 + 4 * 62 + 40, 32).alpha(), 0)
 

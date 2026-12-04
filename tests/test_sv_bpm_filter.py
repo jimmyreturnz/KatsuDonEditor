@@ -45,15 +45,12 @@ class BpmMatchTests(unittest.TestCase):
         self.assertTrue(gui.bpm_matches(180.0, 180.0))
 
     def test_a_last_digit_of_drift_still_matches_at_gimmick_bpm(self):
-        # What an authored 60000 and a parsed-then-recomputed one look like.
         drifted = TimingPoint.uninherited_at(0, 60000.0)
         drifted.beat_length += 1e-9
         self.assertNotEqual(drifted.bpm, 60000.0, "the drift has to be real for this to test anything")
         self.assertTrue(gui.bpm_matches(drifted.bpm, 60000.0))
 
     def test_the_tolerance_is_relative_not_absolute(self):
-        # 0.05 apart: inside one part in a million at 60000, far outside it at
-        # 180. An absolute epsilon could not tell these two cases apart.
         self.assertTrue(gui.bpm_matches(60000.05, 60000.0))
         self.assertFalse(gui.bpm_matches(180.05, 180.0))
 
@@ -109,8 +106,6 @@ class _Fixture:
         self.window._load_map_path(path, refresh_difficulties=True)
         self.state = self.window._states[path]
         self.document = self.state.document
-        # The fixture ships red lines at 0 (120 BPM) and 6000 (150 BPM).
-        # Everything below 6000 is ours.
         for time_ms, bpm in ((1000, 180.0), (2000, 60000.0), (3000, 180.0), (5000, 60000.0)):
             self.document.timing_points.append(TimingPoint.uninherited_at(time_ms, bpm))
 
@@ -141,8 +136,6 @@ class GenerationTimeFilterTests(_Fixture, unittest.TestCase):
         self.assertEqual(self._times((200.0, 200.0)), [])
 
     def test_a_true_interval_selects_several_distinct_bpms(self):
-        # 180 and 60000 both fall in this interval; 120 (the fixture's own
-        # timing at 0 and 6000, outside the 500-5500 range anyway) does not.
         self.assertEqual(self._times((150.0, 70000.0)), [1000.0, 2000.0, 3000.0, 5000.0])
 
     def test_a_bpm_just_outside_either_end_is_excluded(self):
@@ -177,10 +170,6 @@ class GenerationTimeFilterTests(_Fixture, unittest.TestCase):
             round(point.time) for point in self.document.timing_points
             if point.inherited and 500 <= point.time <= 5500
         )
-        # 2000 and 4000 already carried the fixture's own inherited points.
-        # The sweep replaces the one at 2000 (a 60000 BPM red line) and adds
-        # 5000; 3000 is a 180 BPM line and 4000 is not a red line at all, so
-        # neither may gain or lose anything.
         self.assertEqual(written, [2000, 4000, 5000])
 
     def test_the_sweep_still_reaches_its_final_rate_across_the_survivors(self):

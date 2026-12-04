@@ -210,10 +210,6 @@ class InsertTimingPoints(Command):
 class RemoveTimingPoints(Command):
     points: list[Any]
     label_id: str = "remove_timing_points"
-    # Where each removed point stood, so an undo puts it back in the same file
-    # order. A sort on time alone put a restored red line *after* the green
-    # line sharing its millisecond -- and osu! reads a tie by file order, so
-    # the undo reset the SV the green line was there to set.
     _positions: list[tuple[int, Any]] = field(default_factory=list, init=False, repr=False, compare=False)
 
     def apply(self, target: EditTarget) -> None:
@@ -225,7 +221,6 @@ class RemoveTimingPoints(Command):
     def revert(self, target: EditTarget) -> None:
         points = target.document.timing_points
         if len(self._positions) != len(self.points):
-            # Never applied (or applied to a list that lacked some): no order to restore.
             points.extend(self.points)
             points.sort(key=lambda point: point.time)
             return
@@ -292,8 +287,6 @@ class ShiftChartTimes(Command):
 
     delta_ms: int
     label_id: str = "shift_offset"
-    # A spinner's end is an absolute time in its extras; the originals, by
-    # uid, so the undo puts back the exact text rather than a recomputation.
     _extras: dict[int, tuple[str, ...]] = field(default_factory=dict, init=False, repr=False, compare=False)
 
     def _shift(self, target: EditTarget, delta: int, forward: bool) -> None:

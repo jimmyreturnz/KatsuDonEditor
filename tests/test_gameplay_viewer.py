@@ -28,7 +28,6 @@ from PySide6.QtWidgets import QApplication
 
 from ui import gui
 from ui import common
-# The preview calls draw_note_sprite through its own module; a spy goes there.
 from ui import gameplay_view
 from library import skin
 from model.hit_object import HitObject
@@ -72,7 +71,6 @@ class ScrollVelocityTests(unittest.TestCase):
         """Scroll speed is BPM x SV, so one beat covers the same distance at
         every BPM -- that is what makes px-per-beat a constant."""
         self.assertAlmostEqual(self.view.velocity_at(1000.0), 1 / 500.0, places=9)
-        # 6000 onward is 150 BPM (400ms/beat), and the red line resets SV.
         self.assertAlmostEqual(self.view.velocity_at(6400.0), 1 / 400.0, places=9)
 
     def test_sv_scales_the_velocity_of_the_section_it_governs(self):
@@ -97,8 +95,8 @@ class ScrollVelocityTests(unittest.TestCase):
         1.0x section, whatever lies between them and the playhead."""
         self.view.current_time = 0.0
         hit_x = self.view._hit_x()
-        slow = self.view.x_for_time(1000.0) - hit_x  # 1.0x
-        fast = self.view.x_for_time(4500.0) - hit_x  # 2.0x
+        slow = self.view.x_for_time(1000.0) - hit_x
+        fast = self.view.x_for_time(4500.0) - hit_x
         self.assertAlmostEqual(slow, 1000.0 / 500.0 * self.view.px_per_beat, places=6)
         self.assertAlmostEqual(fast, 4500.0 * 2.0 / 500.0 * self.view.px_per_beat, places=6)
 
@@ -217,13 +215,9 @@ class SkinnedCircleElementTests(unittest.TestCase):
         if end is not None:
             view._end_times[note.uid] = end
             view._max_extend_ms = end - note.time
-        # A millisecond short of the target: a circle *on* it has been hit and
-        # is no longer drawn, which is what HitPositionTests covers.
         view.current_time = float(note.time) - 1.0
         self.asked.clear()
         view.grab()
-        # `approachcircle` is the hit target, not a note; it is asked for on
-        # every frame regardless of what is on screen.
         return [e for e in self.asked if e.startswith("taiko") and "circle" in e]
 
     @staticmethod
@@ -437,7 +431,7 @@ class HitPositionTests(unittest.TestCase):
                 self.assertEqual(len(heads), 1)
 
     def _tracks_and_heads(self, view):
-        view.skin.scaled = lambda *a, **k: None  # built-in track, one drawRect
+        view.skin.scaled = lambda *a, **k: None
         rects, heads, opacities = [], [], []
         rect, sprite = gui.QPainter.drawRect, gameplay_view.draw_note_sprite
 
@@ -482,7 +476,7 @@ class HitPositionTests(unittest.TestCase):
         """The cap is ahead of the head, but the object is not alive yet."""
         note = self._fake(3000, -100.0)
         view = self._fake_view(note, at=0.0)
-        view.grab()  # settles the geometry the first paint lays out
+        view.grab()
         view.current_time += (view.x_for_time(3000.0) - view.width() - 50) / (
             view.velocity_at(3000.0) * view.px_per_beat)
         self.assertGreater(view.x_for_time(3000.0), view.width())
@@ -499,7 +493,6 @@ class HitPositionTests(unittest.TestCase):
         probe = self._view([note], at=0.0)
         fade_ms = int(probe._preempt_ms() * 2 / 3)
         lands = 1000.0 - abs(probe._compute_phantom_end(note) - 1000.0)
-        # A tenth in: by halfway it has coasted off the left edge.
         rects, heads, opacities = self._tracks_and_heads(self._fake_view(note, at=lands + fade_ms / 10))
         self.assertTrue(rects)
         self.assertEqual(heads, [])
@@ -533,7 +526,7 @@ class HitPositionTests(unittest.TestCase):
         note = view.notes[0]
         view._phantom_ends[note.uid] = view._compute_phantom_end(note)
         drawn = []
-        view.skin.scaled = lambda *a, **k: None  # built-in track, one drawRect
+        view.skin.scaled = lambda *a, **k: None
         original = gui.QPainter.drawRect
         gui.QPainter.drawRect = lambda self, rect: drawn.append(rect)
         try:
@@ -621,27 +614,21 @@ class DrumrollPartsTests(unittest.TestCase):
         position the head is gone; track and cap carry on, fading."""
         for length in (-100.0, -20.0):
             with self.subTest(length=length):
-                # The head is at 1500; -100's cap is 357ms ahead, -20's 71.
                 names = [element for element, _c in self._preview_parts(length, at=1450.0)]
                 self.assertIn("taiko-roll-middle", names)
                 self.assertIn("taiko-roll-end", names)
                 self.assertNotIn("taikohitcircle", names)
-        # -100's landed at ~1143; 500ms beat at SM 1.4 is a 2551ms PreEmpt,
-        # so it fades out over 1700ms: gone by ~2843.
         self.assertTrue(self._preview_parts(-100.0, at=2800.0))
         self.assertEqual(self._preview_parts(-100.0, at=2850.0), [])
 
     def test_a_sub_ms_ones_cap_alone_passes_through_the_target(self):
         """Owner, 2026-10-28: a -0.001 fake slider's head lands first and
         goes; only its cap carries on through the hit position."""
-        # Its track is under half a pixel, so not drawn.
         names = [element for element, _c in self._preview_parts(-0.001, at=1600.0)]
         self.assertIn("taiko-roll-end", names)
         self.assertNotIn("taikohitcircle", names)
-        # Gone once its 1700ms fade out is up.
         names = [element for element, _c in self._preview_parts(-0.001, at=3210.0)]
         self.assertNotIn("taiko-roll-end", names)
-        # Before it gets there, all of it.
         names = [element for element, _c in self._preview_parts(-0.001, at=1400.0)]
         for piece in ("taiko-roll-end", "taikohitcircle"):
             with self.subTest(piece=piece):
@@ -766,18 +753,15 @@ class PopUpTests(unittest.TestCase):
         lane = view.width() - hit
         view.current_time = 950.0
         at = lambda length: (view._pop_up(self._fake(length))[0] - hit) / lane
-        # Stable: -300 at ~17% of the lane, the farthest well inside its first 75%.
         self.assertAlmostEqual(at(-300.0), 0.17, delta=0.01)
         self.assertLess(at(-510.0), 0.75)
         view.current_time = 600.0
         self.assertEqual(view._pop_up(self._fake(-510.0))[2], 1.0)
-        # Shown 300 / 180 beats before (645ms), -510 2.83 beats (1097ms).
         view.current_time = 1000.0 - 650.0
         self.assertEqual(view._pop_up(self._fake(-300.0))[2], 0.0)
         self.assertGreater(view._pop_up(self._fake(-510.0))[2], 0.0)
         view.current_time = 1000.0 - 600.0
         self.assertGreater(view._pop_up(self._fake(-300.0))[2], 0.0)
-        # Gone at its time: no fade out in stable.
         view.current_time = 1000.0
         self.assertIsNone(view._pop_up(self._fake(-300.0)))
 
@@ -798,7 +782,7 @@ class PopUpTests(unittest.TestCase):
         from types import SimpleNamespace
         view, live = self._view(), self._view()
         chart = SimpleNamespace(
-            hit_objects=[self._fake(-500.0 - 0.3 * k, time=1000 + k) for k in range(300)],  # leads > the fade
+            hit_objects=[self._fake(-500.0 - 0.3 * k, time=1000 + k) for k in range(300)],
             timing_points=view.timing_points, slider_multiplier=1.8)
         view.refresh_notes(chart)
         live.refresh_notes(chart)
@@ -852,9 +836,7 @@ class RollTickTintTests(unittest.TestCase):
 
     def test_yellow_on_the_beat_orange_on_the_half(self):
         from ui.common import DRUMROLL_HALF_TICK_COLOR as half, DRUMROLL_TICK_COLOR as beat
-        # 200 BPM, 1/4 ticks from 1000 (not on the 300ms grid: 1000 = 3.33 beats).
         self.assertTrue(all(t is None for t in self._tints(300.0)))
-        # 120 BPM, 1/8 ticks from 1000 (beat 2): beat, then 1/8s, the half at 4.
         tints = self._tints(500.0)
         self.assertEqual(tints[0], beat)
         self.assertEqual(tints[4], half)
@@ -888,7 +870,7 @@ class AutoplayRollOverNotesTests(unittest.TestCase):
     @staticmethod
     def _roll():
         return HitObject(x=256, y=192, time=1000, type=2, hit_sound=0,
-                         extras=("L|624:192", "1", "280.0"))  # 2 beats: 1000-2000
+                         extras=("L|624:192", "1", "280.0"))
 
     def test_a_roll_over_notes_plays_only_the_notes(self):
         notes = [HitObject(x=256, y=192, time=t, type=1, hit_sound=h) for t, h in ((1250, 0), (1500, 2))]
@@ -922,7 +904,6 @@ class AutoplayRollOverNotesTests(unittest.TestCase):
         fakes = [HitObject(x=256, y=192, time=1000, type=2, hit_sound=0, extras=("L|268:192", "1", length))
                  for length in ("0.1", "-0.1", "0.001", "-0.001")]
         self.assertEqual(self._hits([*notes, *fakes]), [500.0, 2000.0])
-        # Just past it, a roll is played again.
         roll = HitObject(x=256, y=192, time=1000, type=2, hit_sound=0, extras=("L|268:192", "1", "0.11"))
         self.assertIn(1000.0, self._hits([*notes, roll]))
 
@@ -1062,7 +1043,6 @@ class DrawOrderTests(unittest.TestCase):
                                      meter=4, uninherited_flag=0))
         else:
             green[0].beat_length = -100.0 / second_sv
-        # Both on screen: one off the edge is never handed to _draw_note.
         order = self._order([circle, other], at=1450.0, green=green)
         return order.index(circle.uid), order.index(other.uid)
 
@@ -1208,7 +1188,7 @@ class PlayfieldTests(unittest.TestCase):
         view.notes = [HitObject(x=256, y=192, time=1000, type=1, hit_sound=0)]
         view._rebuild_hits()
         view.current_time = 1100.0
-        self.assertEqual(view._half_alpha(3), 1.0)  # right don, right-handed
+        self.assertEqual(view._half_alpha(3), 1.0)
         self.assertEqual(view._half_alpha(2), 0.0)
         self.asked.clear()
         view.grab()
@@ -1218,8 +1198,6 @@ class PlayfieldTests(unittest.TestCase):
         self.assertAlmostEqual(view._half_alpha(3), 0.5)
         view.current_time = 1150.0
         self.assertEqual(view._half_alpha(3), 0.0)
-        # DT/NC: the song runs 1.5x, the flash still lasts nomod's 150ms
-        # (owner, 2026-10-19), so it is half gone 187.5ms of song time in.
         for mod in ("DT", "NC"):
             view.set_mods({mod})
             view.current_time = 1000.0 + 125.0 * 1.5
@@ -1251,7 +1229,7 @@ class PlayfieldTests(unittest.TestCase):
             image.save(str(folder / "taikohitcircle.png"))
             self.skin = skin.TaikoSkin(folder)
             view = self._view(kiai=False)
-            self.assertEqual(view.width(), 900)   # painted without raising
+            self.assertEqual(view.width(), 900)
 
 
 class PlayfieldKiaiWashTests(unittest.TestCase):
@@ -1287,8 +1265,8 @@ class PlayfieldKiaiWashTests(unittest.TestCase):
                 view.current_time = at
                 return view.grab().toImage().pixelColor(399, 4)
 
-            on_beat = render(0.0)          # pulse 1.0
-            off_beat = render(499.9)       # pulse ~0.0
+            on_beat = render(0.0)
+            off_beat = render(499.9)
             return on_beat.red() - off_beat.red()
 
     def test_a_skin_with_no_kiai_art_gets_the_built_in_wash(self):
@@ -1353,7 +1331,7 @@ class OsuVisibleRangeTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
-        self.path = write_fixture(Path(self._temp.name), "full_v14")  # SM 1.4, 500ms beat
+        self.path = write_fixture(Path(self._temp.name), "full_v14")
 
     def tearDown(self) -> None:
         self._temp.cleanup()
@@ -1391,7 +1369,7 @@ class OsuVisibleRangeTests(unittest.TestCase):
         nothing dark past its edge, no chart osu! would not show. The owner's
         call, against an osu!stable screenshot of the same frame."""
         view = self._view(1882, 170)
-        view.show()  # a hidden widget's resize event waits until it is shown
+        view.show()
         self.addCleanup(view.close)
         self.assertEqual(view.height(), round(1882 / (16 / 9 * 480 * 768 / 480 / 200)))
         self.assertAlmostEqual(view.osu_edge_x(), view.width(), delta=3)
@@ -1413,17 +1391,12 @@ class BarlineTests(unittest.TestCase):
         self._temp = tempfile.TemporaryDirectory()
         path = write_fixture(Path(self._temp.name), "full_v14")
         self.view = _viewer(parse_osu(path))
-        # Wide: at the preview's real scale an 800px view reaches only ~1.2s,
-        # and `barline_times` bounds its walk by the width. These tests are
-        # about which bars a section makes, not how far one screen reaches --
-        # OsuVisibleRangeTests owns that.
         self.view.resize(3000, 170)
 
     def tearDown(self) -> None:
         self._temp.cleanup()
 
     def test_a_barline_every_meter_beats_from_an_uninherited_point(self):
-        # 500ms/beat, meter 4 -> every 2000ms, up to the next red line at 6000.
         self.view.current_time = 2000.0
         self.assertEqual(self.view.barline_times(0.0, 5999.0), [0.0, 2000.0, 4000.0])
 
@@ -1437,7 +1410,6 @@ class BarlineTests(unittest.TestCase):
         self.view.current_time = 7750.0
         times = self.view.barline_times(6000.0, 9500.0)
         self.assertNotIn(6000.0, times)
-        # 400ms/beat, meter 4 -> every 1600ms.
         self.assertEqual(times, [7600.0, 9200.0])
 
     def test_clearing_the_flag_brings_the_points_own_barline_back(self):
@@ -1500,9 +1472,6 @@ class BarlineTests(unittest.TestCase):
         view.current_time = 10000.0
         times = view.barline_times(*view.visible_time_range())
 
-        # 0.25x/500ms-beat at 200px tall -> 0.157 px/ms, so a 2000ms measure
-        # spans 314px and the 800px view reaches 5000ms, thousands past where
-        # the red line's velocity would have stopped it.
         self.assertIn(12000.0, times, "barlines stop short of the right edge")
         self.assertIn(14000.0, times)
         for time_ms in times:
@@ -1519,7 +1488,6 @@ class BarlineTests(unittest.TestCase):
         times = view.barline_times(*view.visible_time_range())
 
         self.assertGreater(len(times), 20, "a 0.01x section fits far more than a handful")
-        # Both of these sit within the 800px view; the old walk reached neither.
         self.assertIn(2000.0, times)
         self.assertIn(58000.0, times)
         self.assertEqual(len(times), len(set(times)))
@@ -1551,7 +1519,6 @@ class BlockCullingTests(unittest.TestCase):
             else:
                 objects.append(f"256,192,{t},1,{2 if i % 2 else 0},0:0:0:0:")
         objects.append("256,192,30500,12,0,31500,0:0:0:0:")
-        # Pop-ups: long fake sliders, each on its own 1ms red line.
         for t in (20003, 24006):
             points += [f"{t},1,4,1,0,100,1,0", f"{t + 1},500,4,1,0,100,1,0"]
             objects.append(f"256,192,{t},2,0,L|300:192,1,-510")
@@ -1604,7 +1571,6 @@ class BlockCullingTests(unittest.TestCase):
             finally:
                 view._section_blocks = blocks
             bars += len(blocked)
-        # Not vacuous: plenty was on screen to agree about.
         self.assertGreater(shown, 1000)
         self.assertGreater(bars, 1000)
 
@@ -1732,7 +1698,6 @@ class PaintAndInputTests(unittest.TestCase):
 
         document = parse_osu(write_fixture(Path(self._temp.name), "full_v14"))
         document.timing_points = [gui.TimingPoint(time=0.0, beat_length=500.0)]
-        # 500ms/beat, meter 4 -> a barline every 2000ms; the drumroll covers it.
         document.hit_objects = [
             HitObject(x=256, y=192, time=1000, type=2, hit_sound=0, extras=("L|624:192", "1", "5000"))
         ]

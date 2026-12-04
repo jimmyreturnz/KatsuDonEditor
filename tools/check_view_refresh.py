@@ -62,7 +62,6 @@ document = w._states[target].document
 print(f"map: {path.name} -- {len(document.hit_objects)} objects, "
       f"{len(document.timing_points)} timing points")
 notes = sorted((n for n in document.hit_objects if n.is_circle), key=lambda n: n.time)
-# Park the playhead where the edit will land, or the change is off screen.
 for view in (gv,):
     view.current_time = float(notes[0].time)
 app.processEvents()

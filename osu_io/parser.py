@@ -13,19 +13,10 @@ class OsuDocument:
     version: str
     audio_filename: str
     hit_objects: list[HitObject]
-    # Added for the editor work. All default, so the positional construction
-    # below and any existing caller keep working unchanged.
     timing_points: list[TimingPoint] = field(default_factory=list)
-    # {section name: (header line index, one past the last body line)}. Lets the
-    # writer splice a section without offset arithmetic over the whole file.
     section_spans: dict[str, tuple[int, int]] = field(default_factory=dict)
     line_ending: str = "\r\n"
     format_version: int = 14
-    # [Difficulty] SliderMultiplier. Defaulted to osu!'s own default so the
-    # positional construction below and every existing caller keep working,
-    # but read off the file when it is there: it scales every slider's
-    # length-to-duration conversion, so guessing it draws drumroll ends at
-    # the wrong time on every map that does not happen to use 1.4.
     slider_multiplier: float = 1.4
 
 
@@ -100,9 +91,6 @@ def parse_osu(path):
         if note is not None: hit_objects.append(note)
     if open_section is not None:
         section_spans[open_section]=(open_index,len(lines))
-    # Sorted once here so every later lookup can binary-search instead of
-    # scanning or re-sorting. Stable, so points sharing a timestamp keep the
-    # file order osu! resolves them by.
     timing_points.sort(key=lambda point: point.time)
     return OsuDocument(
         source_path,lines,encoding,version,audio_filename,hit_objects,

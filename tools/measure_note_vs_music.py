@@ -30,15 +30,15 @@ import sys
 sys.path.insert(0, __file__.rsplit("tools", 1)[0])
 sys.path.insert(0, __file__.rsplit("tools", 1)[0] + "tools")
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication
 
-from audio.audio_engine import CHANNELS, SAMPLE_RATE, downmix_to_mono, frame_for_ms  # noqa: E402
-from measure_stretch_quality import decode  # noqa: E402
-from osu_io.parser import parse_osu  # noqa: E402
+from audio.audio_engine import CHANNELS, SAMPLE_RATE, downmix_to_mono, frame_for_ms
+from measure_stretch_quality import decode
+from osu_io.parser import parse_osu
 
-BLOCK = SAMPLE_RATE // 1000        # 1ms of energy per step
-REACH_MS = 60                      # search either side of the note
-RISE_BLOCKS = 3                    # an attack is a jump over this many ms
+BLOCK = SAMPLE_RATE // 1000
+REACH_MS = 60
+RISE_BLOCKS = 3
 
 
 def envelope(mono: array.array, frame: int) -> list[float] | None:
@@ -60,8 +60,6 @@ def steepest_rise_ms(energies: list[float]) -> float | None:
             best_k, best_rise = k, rise
     if best_k is None:
         return None
-    # The first block of the jump: comparing k against k - RISE_BLOCKS peaks
-    # at the block the energy arrives in, and ties go to the earliest.
     return float(best_k - RISE_BLOCKS - REACH_MS)
 
 

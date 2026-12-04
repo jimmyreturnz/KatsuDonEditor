@@ -32,7 +32,6 @@ class LauncherEntryTests(unittest.TestCase):
             self.assertIn("Name=KatsuDon Editor", text)
             self.assertIn("Keywords=KatsuDonEditor;", text)
             self.assertIn("main.py", text)
-            # A moved folder is a stale target: written again.
             settings["launcher/target"] = "/old/place"
             entry.write_text("stale", encoding="utf-8")
             launcher_entry.register(settings)

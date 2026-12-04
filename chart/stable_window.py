@@ -64,7 +64,6 @@ def unhittable_circles(objects, preempt: int) -> set[int]:
         if not is_circle:
             continue
         first = _search(ends, start - preempt)
-        # Stable walks on while Start <= now + PreEmpt, stopping on the last.
         window_end = max(first, min(bisect_right(starts, start + preempt), last))
         if not first <= position <= window_end:
             lost.add(k)

@@ -127,7 +127,6 @@ class PlaybackTimingTests(unittest.TestCase):
         self.window.gameplay_frame_clock = clock
         return clock
 
-    # -- extrapolation --------------------------------------------------------
 
     def test_predicted_position_is_exact_anchor_when_paused(self):
         self.assertNotEqual(self.window.player.playbackState(), gui.QMediaPlayer.PlayingState)
@@ -169,7 +168,6 @@ class PlaybackTimingTests(unittest.TestCase):
             self.window._advance_interpolated_clock(1000.0 / 120.0)
         self.assertEqual(self.window.audio_anchor_position, 250000.0)
 
-    # -- _advance_interpolated_clock: the per-frame blend/snap -----------------
 
     def test_advance_halves_the_error_over_one_half_life(self):
         """Upstream decays toward the source (Interpolation.DampContinuously)
@@ -178,10 +176,8 @@ class PlaybackTimingTests(unittest.TestCase):
         self._make_playing(rate=1.0)
         source = self._take_source_clock()
         self.window.audio_anchor_position = 1000.0
-        self.window.latest_audio_position = 1010.0  # source is 10ms ahead
+        self.window.latest_audio_position = 1010.0
 
-        # The source has to run too, or the free-run advance alone puts the
-        # two further apart than the snap threshold and nothing is blended.
         source.advance_ms(gui.DRIFT_RECOVERY_HALF_LIFE_MS)
         self.window._advance_interpolated_clock(gui.DRIFT_RECOVERY_HALF_LIFE_MS)
 
@@ -236,7 +232,7 @@ class PlaybackTimingTests(unittest.TestCase):
         0.25x tolerated four times as much real drift as 1.0x -- the slowest
         speed, which most needs a tight playhead, got the loosest one.
         """
-        drift = gui.POSITION_ALLOWABLE_ERROR_MS - 5.0  # under the raw constant
+        drift = gui.POSITION_ALLOWABLE_ERROR_MS - 5.0
 
         self._make_playing(rate=1.0)
         self._take_source_clock()
@@ -258,7 +254,6 @@ class PlaybackTimingTests(unittest.TestCase):
             msg="the same song-time drift is 4x the real time at 0.25x: snap",
         )
 
-    # -- the backend's rate-change stall --------------------------------------
 
     def test_a_rate_change_holds_the_playhead_until_the_backend_reports(self):
         """Measured on WMF: setPlaybackRate stops the backend producing song
@@ -306,7 +301,6 @@ class PlaybackTimingTests(unittest.TestCase):
         self.window._change_playback_speed(0.5)
         self.assertFalse(self.window._awaiting_rate_report)
 
-    # -- output latency compensation ------------------------------------------
 
     def test_the_music_offset_is_real_time_so_it_scales_with_the_rate(self):
         """The offset compensates time spent in the output device, which is
@@ -349,7 +343,7 @@ class PlaybackTimingTests(unittest.TestCase):
         self._make_playing(rate=1.0)
         self._take_source_clock()
         self.window.audio_anchor_position = 1000.0
-        self.window.latest_audio_position = 990.0  # source is 10ms behind
+        self.window.latest_audio_position = 990.0
 
         self.window._advance_interpolated_clock(0.0)
 
@@ -372,8 +366,6 @@ class PlaybackTimingTests(unittest.TestCase):
                 - self.window.audio_anchor_position), 0.01)
 
     def test_advance_while_paused_snaps_to_source_without_advancing(self):
-        # Not playing: _advance_interpolated_clock must not extrapolate by
-        # frame time, only ever reflect the (unextrapolated) source.
         self.window.audio_anchor_position = 1000.0
         self.window.latest_audio_position = 1000.0
 
@@ -405,7 +397,6 @@ class PlaybackTimingTests(unittest.TestCase):
         self.window._player_position_changed(1000)
         self.assertEqual(self.window.audio_anchor_position, 1000.4)
 
-    # -- re-anchoring: never from the backend's rounded, stale position -------
 
     def test_changing_speed_while_paused_does_not_move_the_playhead(self):
         """QMediaPlayer.position() is 0 until the backend has reported, so this
@@ -487,7 +478,6 @@ class PlaybackTimingTests(unittest.TestCase):
 
         self.assertAlmostEqual(self.window.audio_anchor_position, 7777.25, places=6)
 
-    # -- seeking: the one legitimate way to move backwards ---------------------
 
     def test_seek_backwards_is_not_clamped_away(self):
         """A monotonic clock guard must never fight a real seek: rewinding
@@ -504,9 +494,6 @@ class PlaybackTimingTests(unittest.TestCase):
 
         self.assertEqual(self.window.audio_anchor_position, 1000.0)
         self.assertEqual(self.window._predicted_audio_position(), 1000.0)
-        # And the next frame's blend must not fight the seek either: the
-        # source clock was reset to the same position, so there is no error
-        # for it to (wrongly) snap or blend away from.
         self.window._advance_interpolated_clock(0.0)
         self.assertEqual(self.window.audio_anchor_position, 1000.0)
 
@@ -520,10 +507,9 @@ class PlaybackTimingTests(unittest.TestCase):
 
         self.assertEqual(self.window.audio_anchor_position, 2000.0)
 
-    # -- frame scheduler --------------------------------------------------------
 
     def test_frame_scheduler_resyncs_after_a_stall_instead_of_bursting(self):
-        self.window._next_frame_due_ns = 1000  # far in the past
+        self.window._next_frame_due_ns = 1000
         self.window._render_gameplay_frame()
 
         now_ns = self.window.gameplay_frame_clock.nsecsElapsed()
@@ -534,9 +520,6 @@ class PlaybackTimingTests(unittest.TestCase):
         )
 
     def test_frame_scheduler_advances_by_exactly_one_interval_normally(self):
-        # Just past due, not a stall -- setting this to 0 would itself be
-        # more than a full interval behind "now" and trigger the resync
-        # branch instead of the normal one.
         now_ns = self.window.gameplay_frame_clock.nsecsElapsed()
         self.window._next_frame_due_ns = now_ns - 1000
         before = self.window._next_frame_due_ns

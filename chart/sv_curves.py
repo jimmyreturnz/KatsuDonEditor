@@ -82,20 +82,12 @@ def sv_ease(
     """
     t = max(0.0, min(1.0, t))
     if function_id == "flat":
-        # One SV across the range (owner, 2026-10-18): never leaves the
-        # initial value. Across a BPM change it is the Relative switches that
-        # decide whether the number or the scroll speed holds.
         return 0.0
     if function_id == "sin_in":
         return math.sin(t * math.pi / 2)
     if function_id == "sin_out":
         return 1 - math.cos(t * math.pi / 2)
     if function_id.startswith("exp") and function_id != "true_exp":
-        # The exponent is carried *in the id* ("exp1.3", "exp2.5"), so a typed
-        # one needs no extra argument threaded through every caller -- the
-        # preview, the generator and a stored choice all take the same string
-        # they always did. Floored at 1: below it the curve bends the other
-        # way, which is what the two fixed tiles above 1 were there to avoid.
         try:
             exponent = float(function_id[3:])
         except ValueError:
@@ -105,20 +97,12 @@ def sv_ease(
         return _true_exp_ease(t, initial, final)
     if function_id == "sin":
         return -(math.cos(math.pi * t) - 1) / 2
-    return t  # "linear" and any unrecognized id
+    return t
 
 
-# A run whose two ends are its only anchors. Barline mode keeps the chart's own
-# step there; anti-barline mode ramps it (owner, 2026-10-09: the wall fills the
-# gap between notes, so a jump in it is a tear in the sheet).
 STEP = "step"
 LINEAR = "linear"
-# The fixed curves Generate SV offers, in the order a tie is settled: the
-# simplest explanation first.
 FIXED_CURVES = ("linear", "exp1.3", "exp1.6", "sin_in", "sin_out", "sin", "true_exp")
-# Generate SV's "Exp x" takes any typed exponent; the detector searches for it
-# between these, and only over runs long enough that a fitted exponent is a
-# finding rather than a way to bend a curve through one stray point.
 EXPONENT_RANGE = (1.0, 10.0)
 FITTED_EXPONENT_MIN_ANCHORS = 4
 BARLINE, ANTI = "barline", "anti"
@@ -229,8 +213,6 @@ def _fitted_exponent(anchors_: list[Anchor]) -> str | None:
     for anchor in anchors_[1:-1]:
         t = (anchor.time - first.time) / span
         u = (anchor.value - first.value) / rise
-        # Near either end ln() of t or u is near 0 and a rounding error in
-        # the value names any exponent at all.
         if 0.05 < t < 0.95 and 0.0 < u < 1.0:
             named.append(math.log(u) / math.log(t))
     if not named:
@@ -339,8 +321,6 @@ class SvModel:
 
     def run_at(self, time_ms: float) -> Run | None:
         index = bisect_right(self._starts, time_ms) - 1
-        # A shared boundary belongs to the run it starts, so a curve's last
-        # anchor and the next one's first read the same value either way.
         for run in self.runs[max(0, index - 1):index + 1][::-1]:
             if run.start.time <= time_ms <= run.end.time:
                 return run

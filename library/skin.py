@@ -57,14 +57,6 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
 
-# Element name -> whether the note's colour is multiplied into it.
-#
-# The overlays and the explosions are not: they carry the outline and the flash
-# in whatever colour the skinner drew them. The rest are, but "tint" means
-# multiply and not replace -- `taiko-roll-middle` looks like a plain white
-# strip and is really black at alpha 179 along its top and bottom edges around
-# a translucent white core, so replacing its colour flattened it into one slab
-# while multiplying leaves the dark edges dark. See `tinted`.
 SKIN_ELEMENTS = {
     "taikohitcircle": True,
     "taikohitcircleoverlay": False,
@@ -72,47 +64,26 @@ SKIN_ELEMENTS = {
     "taikobigcircleoverlay": False,
     "approachcircle": False,
     "taiko-roll-middle": True,
-    # Tinted, like the middle it caps. The wiki calls this one "already
-    # coloured", and skins do ship it yellow -- but they ship the middle
-    # yellow too, and osu! tints both from the drumroll's colour. Leaving the
-    # cap out of the tint put an untinted end on a tinted body.
     "taiko-roll-end": True,
-    # The drumroll's ticks, tinted by where they fall on the beat (common.tick_tint).
     "sliderscorepoint": True,
-    # Only drawn when the *map* ships it (`from_beatmap`): the spinner gimmick,
-    # a spinner drawn as a small note. A skin's own is left to the built-in icon.
     "spinner-warning": False,
     "taiko-bar-right": False,
     "taiko-bar-right-glow": False,
     "taiko-barline": False,
-    # The autoplay's: the input drum and the kiai glow at the hit target. See
-    # AUTOPLAY_ELEMENTS.
     "taiko-bar-left": False,
     "taiko-drum-inner": False,
     "taiko-drum-outer": False,
-    # LegacyKiaiGlow tints it yellow.
     "taiko-glow": True,
 }
 
-# Drawn only while an autoplay plays the editor's preview, never on song
-# select's bare stage. Not part of the taiko signature: mania skins ship the
-# input drum as often as taiko ones do, and offering one for its drum alone
-# would change nothing about the notes.
 AUTOPLAY_ELEMENTS = frozenset(
     ("taiko-bar-left", "taiko-drum-inner", "taiko-drum-outer", "taiko-glow"))
 
-# What makes a folder a *taiko* skin, for the menu. Every name above that is
-# not taiko-specific -- `approachcircle` is an osu!standard file that almost
-# every skin of any mode ships -- has to be excluded here, or the menu fills up
-# with mania and standard skins that would change nothing.
 TAIKO_SIGNATURE_ELEMENTS = frozenset(
     name for name in SKIN_ELEMENTS
     if name.startswith("taiko") and name not in AUTOPLAY_ELEMENTS
 )
 
-# The four taiko hitsounds, keyed the way `HitsoundPlayer` already keys them so
-# a skin's samples drop straight into the pools it builds. Extensions in
-# preference order: osu! accepts all three and a skin may ship any of them.
 SKIN_SOUNDS = {
     "normal": "taiko-normal-hitnormal",
     "clap": "taiko-normal-hitclap",
@@ -120,15 +91,11 @@ SKIN_SOUNDS = {
     "whistle": "taiko-normal-hitwhistle",
 }
 SOUND_EXTENSIONS = (".wav", ".ogg", ".mp3")
-# The song select's own sounds, by the names osu!'s skins give them. The app
-# ships both in assets/se for a skin that has neither.
 UI_SOUNDS = {
     "select_expand": "select-expand",
     "select_difficulty": "select-difficulty",
 }
 
-# osu! keeps skins beside the songs, and the app already knows where those are,
-# so nothing new has to be asked of the user.
 SKINS_DIRECTORY_NAME = "Skins"
 
 
@@ -158,12 +125,6 @@ def available_skins(root: Path | None) -> list[str]:
     return sorted(names, key=str.lower)
 
 
-# {folder path: (its mtime_ns, whether it offers anything)}. Listing all 59
-# skin folders' 33,872 files was 98ms of every Settings open (measured
-# 2026-10-11). The answer depends only on the file *names* in the folder,
-# and adding, removing or renaming one changes the folder's mtime, which
-# scandir hands over without another call -- so a changed folder is read
-# again and an unchanged one costs nothing.
 _OFFERS_TAIKO: dict[str, tuple[int, bool]] = {}
 
 
@@ -203,8 +164,6 @@ def sound_paths(folder: Path, names: dict[str, str] = SKIN_SOUNDS) -> dict[str, 
     return found
 
 
-# What a skin with no skin.ini reads as, as osu! does; one with a skin.ini
-# that names no version is 1.0.
 LATEST_SKIN_VERSION = 99.0
 
 
@@ -257,8 +216,6 @@ def element_paths(folder: Path) -> dict[str, Path]:
         existing = {entry.name.lower(): entry.path
                     for entry in os.scandir(folder) if entry.is_file()}
     except OSError:
-        # A skin folder can be a broken junction or vanish mid-scan; one bad
-        # one should not take the whole menu down with it.
         return {}
     found = {}
     for name in SKIN_ELEMENTS:
@@ -291,8 +248,6 @@ def tinted(source: QPixmap, colour: QColor) -> QPixmap:
         return source
     image = source.toImage().convertToFormat(QImage.Format_ARGB32)
     raw = bytearray(image.bits().tobytes())
-    # ARGB32 is B, G, R, A per pixel in memory on little-endian. A table per
-    # channel keeps the inner loop to three lookups and no arithmetic.
     tables = [bytes((value * channel) // 255 for value in range(256))
               for channel in (colour.blue(), colour.green(), colour.red())]
     blue, green, red = tables
@@ -300,10 +255,8 @@ def tinted(source: QPixmap, colour: QColor) -> QPixmap:
         raw[index] = blue[raw[index]]
         raw[index + 1] = green[raw[index + 1]]
         raw[index + 2] = red[raw[index + 2]]
-        # raw[index + 3] is alpha, deliberately untouched: it is the shape.
     result = QImage(bytes(raw), image.width(), image.height(),
                     image.bytesPerLine(), QImage.Format_ARGB32)
-    # QImage does not own a buffer it was handed, and this one is a local.
     return QPixmap.fromImage(result.copy())
 
 
@@ -327,11 +280,8 @@ def silhouette(source: QPixmap, colour: QColor) -> QPixmap:
         return source
     image = source.toImage().convertToFormat(QImage.Format_ARGB32)
     raw = bytearray(image.bits().tobytes())
-    # ARGB32 is B, G, R, A per pixel in memory on little-endian.
     blue, green, red = colour.blue(), colour.green(), colour.red()
     for index in range(0, len(raw), 4):
-        # Rec.601 luma, in integers: the eye weights green far above blue, and
-        # a plain average would let a saturated blue note glow like a white one.
         luma = (raw[index + 2] * 77 + raw[index + 1] * 151 + raw[index] * 28) >> 8
         raw[index] = blue
         raw[index + 1] = green
@@ -362,7 +312,6 @@ def _masked_by(stamp: QPixmap, overlay: QPixmap) -> QPixmap:
         row, mask_row = y * stride, y * mask_stride
         for x in range(width):
             index = row + x * 4
-            # ARGB32 is B, G, R, A per pixel on little-endian.
             covered = mask_raw[mask_row + x * 4 + 3]
             if covered:
                 raw[index + 3] = (raw[index + 3] * (255 - covered)) // 255
@@ -395,9 +344,6 @@ class TaikoSkin:
         self._flash: dict[tuple, QPixmap] = {}
         self._stretched: dict[tuple, QPixmap] = {}
         self._ink: dict[str, float] = {}
-        # Source pixels per osu! unit: 2 for an `@2x` file. The ratio Qt keeps
-        # is thrown away below, and the input drum is the one element drawn at
-        # its own size rather than one the caller picks.
         self._density: dict[str, float] = {}
         self._natural: dict[tuple, QPixmap] = {}
         self.version = skin_version(folder) if folder is not None else LATEST_SKIN_VERSION
@@ -411,12 +357,6 @@ class TaikoSkin:
             pixmap = QPixmap(str(path))
             self._density[element] = 2.0 if "@2x" in path.name.lower() else 1.0
             if not pixmap.isNull():
-                # Qt stamps devicePixelRatio 2.0 on anything named `@2x`, which
-                # halves it again at every `drawPixmap(point, ...)`. Every size
-                # here is decided by the caller from the playfield's own units,
-                # so the ratio is not information -- and a skin that ships some
-                # elements at @2x and some not (riun's approachcircle) would
-                # otherwise draw half of its playfield at half scale.
                 pixmap.setDevicePixelRatio(1.0)
                 self._sources[element] = pixmap
         if folder is not None and folder.is_dir():
@@ -443,25 +383,13 @@ class TaikoSkin:
             return cached
         source = self._sources[element]
         if SKIN_ELEMENTS.get(element) and colour is not None:
-            # Tint the full-size artwork once per colour and scale from that.
-            # Tinting inside the size cache instead would redo the per-pixel
-            # multiply for every distinct lane height the view is ever given.
             tint_key = (element, colour.rgba())
             source = self._tinted.get(tint_key)
             if source is None:
                 source = tinted(self._sources[element], colour)
                 self._tinted[tint_key] = source
-        # Height is the bound: the lane height decides how big a note is, and
-        # a skinner may draw a non-square element (taiko-roll-end is 64x128).
-        # The width is floored at one pixel rather than left to scaledToHeight,
-        # which rounds it: `taiko-roll-middle` is a 1px (2px at @2x) column, so
-        # at any note under 128px tall its width came out 0, the pixmap came
-        # back null, and every real drumroll lost its whole track -- head and
-        # cap with nothing between them. Callers stretch it to length anyway.
         width = max(1, round(source.width() * diameter / max(1, source.height())))
         result = source.scaled(width, diameter, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-        # ponytail: unbounded cache, but it is keyed on a handful of diameters
-        # and three colours, and every entry is one the view is actively using.
         self._scaled[key] = result
         return result
 

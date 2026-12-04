@@ -25,12 +25,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtMultimedia import QMediaPlayer  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import Qt
+from PySide6.QtMultimedia import QMediaPlayer
+from PySide6.QtWidgets import QApplication
 
-from audio.audio_engine import SAMPLE_RATE  # noqa: E402
-from ui import gui  # noqa: E402
+from audio.audio_engine import SAMPLE_RATE
+from ui import gui
 
 DELAYS = (0.0, 10.0, 30.0, 60.0, 120.0)
 MOVE_MS = 15.0
@@ -101,9 +101,6 @@ def main() -> None:
         repeats = int(sys.argv[sys.argv.index("--repeats") + 1])
         args = [a for a in args if a != str(repeats)]
     paused_drag = "--paused-drag" in sys.argv
-    # How long after loading the first trial starts. The track decodes in the
-    # background (an .ogg at ~100x realtime: 2.8s for a 5-minute song), and a
-    # seek past what is decoded so far has nothing to play.
     settle = 1.5
     if "--settle" in sys.argv:
         settle = float(sys.argv[sys.argv.index("--settle") + 1])
@@ -119,7 +116,6 @@ def main() -> None:
     pump(app, settle)
     window._show_page(gui.PAGE_EDITOR)
     bar = window.timing_bar
-    # The map's own length: mid-decode the player reports only what is decoded.
     duration = float(max(note.time for note in window.state.document.hit_objects))
     start, target = duration * 0.2, duration * 0.9
     print(f"map: {path.name}  drag {start:.0f} -> {target:.0f}ms, {MOVES} moves {MOVE_MS:.0f}ms apart, "
@@ -133,8 +129,6 @@ def main() -> None:
             apart = r["resume_engine"] - r["resume_window"]
             silent = r["wrote"] == 0
             flag = "  <-- apart" if abs(apart) > 20 else ""
-            # Silent while the decode has not reached the target is waiting,
-            # not a bug -- as long as the playhead waits too (no "apart").
             if silent and r["decoded"] < r["target"]:
                 flag += "  (waiting on decode)"
             elif silent:

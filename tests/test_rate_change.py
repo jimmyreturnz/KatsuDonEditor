@@ -69,7 +69,6 @@ class TimeMapTests(unittest.TestCase):
             self.assertEqual(new, sorted(set(new)), rate)
 
     def test_a_run_on_every_millisecond_shares_rather_than_drifts(self):
-        # Nbt-Hwt: never closing a gap pushed such a run 109ms late at 1.5x.
         times = list(range(1000, 1600))
         for rate in (1.2, 1.5, 2.0):
             mapped = rate_change.time_map(times, rate)
@@ -77,7 +76,6 @@ class TimeMapTests(unittest.TestCase):
             self.assertEqual([mapped[t] for t in times], sorted(mapped[t] for t in times))
 
     def test_nearest_not_truncated(self):
-        # 1001 / 1.5 = 667.33 and 1000 / 1.5 = 666.67: osu-trainer writes 667 and 666.
         self.assertEqual(rate_change.time_map([1000], 1.5)[1000], 667)
 
     def test_equal_stays_equal_and_slow_rates_spread(self):
@@ -96,7 +94,6 @@ class ScaledDocumentTests(unittest.TestCase):
 
     def test_hide_and_restore_keep_their_note_and_their_gap(self):
         doc = rate_change.scaled_document(load(), 1.2)
-        # 3000 / 1.2 = 2500 and 3001 / 1.2 = 2500.83: rounded alone, both 2500.
         self.assertEqual([n.time for n in doc.hit_objects], [1000, 2500, 2501, 3333])
         self.assertEqual([p.time for p in doc.timing_points][2:], [2500, 2501])
 
@@ -113,7 +110,7 @@ class ScaledDocumentTests(unittest.TestCase):
         self.assertEqual(metadata.read_keys(doc.lines, "General")["PreviewTime"], "-1")
 
     def test_od_like_dt(self):
-        self.assertEqual(rate_change.dt_od(5, 1.5), 8.9)  # 35ms great / 1.5 = 23.3ms = OD 8.9
+        self.assertEqual(rate_change.dt_od(5, 1.5), 8.9)
         self.assertEqual(rate_change.dt_od(9, 1.5), 10.0)
 
     def test_typed_od_and_hp_replace_the_charts(self):
@@ -163,7 +160,7 @@ class WavFallbackTests(unittest.TestCase):
         with mock.patch.object(rate_render.shutil, "which", return_value=None):
             path = rate_render.write_audio(pcm, stem)
             with self.assertRaises(FileExistsError):
-                rate_render.write_audio(pcm, stem)  # never over a file already there
+                rate_render.write_audio(pcm, stem)
         with wave.open(str(path), "rb") as handle:
             self.assertEqual((path.suffix, handle.getnframes()), (".wav", 441))
 

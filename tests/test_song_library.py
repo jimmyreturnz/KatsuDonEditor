@@ -129,7 +129,6 @@ class ScanTests(unittest.TestCase):
         cache: dict[str, list] = {}
         found = [item for item in scan(self.root, cache) if item is not None]
         self.assertEqual([item.path for item in found], [taiko])
-        # Both are cached, so the standard map is not re-read on every rescan.
         self.assertEqual(len(cache), 2)
 
     def test_unchanged_files_are_not_re_read(self):
@@ -198,7 +197,6 @@ class ScanTests(unittest.TestCase):
         list(scan(self.root, cache))
         twin = path.with_name("twin.osu")
         twin.write_bytes(path.read_bytes().replace(b"Version:Oni", b"Version:Twin"))
-        # The folder's time has moved, whatever the filesystem's resolution.
         folder = str(path.parent)
         cache.folders[folder] -= 1
         reads, found = self._reads_during(cache)
@@ -247,7 +245,6 @@ class ScanTests(unittest.TestCase):
         difficulty = next(item for item in scan(self.root, {}) if item is not None)
         self.assertEqual(difficulty.display_title(original=True), "テスト")
         self.assertEqual(difficulty.display_title(original=False), "Test Song")
-        # An empty ArtistUnicode falls back rather than showing a blank name.
         self.assertEqual(difficulty.display_artist(original=True), "Tester")
         self.assertIn("jimmyreturnz", difficulty.search_text())
 
@@ -256,8 +253,6 @@ class ScanTests(unittest.TestCase):
         cache: dict[str, list] = {}
         list(scan(self.root, cache))
 
-        # A different songs folder's leftovers: the cache outlives a folder
-        # change, so entries outside the current root must not show up.
         elsewhere = self.root.parent / "not-my-songs" / "other.osu"
         cache[str(elsewhere)] = [0, 0, "1", "A", "", "T", "", "Oni", "someone", ""]
 
@@ -288,10 +283,8 @@ class HeardTempoTests(unittest.TestCase):
         self.assertEqual(song_library.heard_tempo(path), [(0.0, 500.0), (4000.0, 400.0)])
 
     def test_a_red_line_that_never_finishes_a_beat_is_not_a_tempo(self):
-        # Anti-barline wall ticks: 2250ms beats, 10ms apart.
         path = self._chart("0,750,4,1,0,60,1,0", "1000,2250,4,1,0,60,1,0",
                            "1010,2250,4,1,0,60,1,0", "1020,750,4,1,0,60,1,0")
-        # The wall ends where the chart's own tempo comes back, 10ms later.
         self.assertEqual(song_library.heard_tempo(path), [(0.0, 750.0), (1020.0, 750.0)])
 
 
@@ -305,8 +298,6 @@ class LibraryPageTests(unittest.TestCase):
         (self.root / "Tester - Test Song" / "audio.mp3").write_bytes(b"")
 
         self.window = gui.MainWindow()
-        # Folder and cache both live in the temp dir: the test must never
-        # write the user's real settings or their real song index.
         folder = str(self.root)
         self.window.settings.string_value = (
             lambda key, default="": folder if key == "library/songs_folder" else default
@@ -317,10 +308,6 @@ class LibraryPageTests(unittest.TestCase):
 
     def tearDown(self):
         self.window.scan_timer.stop()
-        # The class's close, not the instance's: the Esc-to-exit tests replace
-        # `window.close` with a recorder, and a window left open at exit keeps
-        # the audio thread alive into interpreter shutdown, which exits 127
-        # after printing OK.
         QMainWindow.close(self.window)
         self.window.deleteLater()
         self._temp.cleanup()
@@ -343,7 +330,6 @@ class LibraryPageTests(unittest.TestCase):
         library._preview_loading = False
         self.window._set_volumes(40, 70)
         self.assertAlmostEqual(library.preview_player.audioOutput().volume(), 0.4, places=3)
-        # Mid-fade, the fade is retargeted rather than overwritten next step.
         library.preview_fade.setDuration(10_000)
         library.preview_fade.setStartValue(0.0)
         library.preview_fade.setEndValue(0.4)
@@ -442,8 +428,6 @@ class LibraryPageTests(unittest.TestCase):
             b"Title:Test Song\r\n",
             b"Title:Test Song\r\nTitleUnicode:\xe3\x83\x86\xe3\x82\xb9\xe3\x83\x88\r\n",
         ))
-        # Test settings are seeded from the real ones, where the owner has
-        # original-language titles on; the first half needs them off.
         self.window.original_metadata_check.setChecked(False)
         self.run_scan()
         self.assertIn("Test Song", self.window.song_list.item(0).text())
@@ -482,8 +466,6 @@ class LibraryPageTests(unittest.TestCase):
         self.assertEqual(view.selected, set())
         self.assertEqual(self.window.page_stack.currentIndex(), gui.PAGE_EDITOR)
 
-        # Second Esc has nothing to clear, so the view leaves it unaccepted
-        # and Qt hands it up to the window.
         event = QKeyEvent(QKeyEvent.KeyPress, Qt.Key_Escape, Qt.NoModifier)
         view.keyPressEvent(event)
         self.assertFalse(event.isAccepted())
@@ -492,7 +474,7 @@ class LibraryPageTests(unittest.TestCase):
 
     def test_first_start_explains_the_folder_picker_then_scans(self):
         from ui import gui
-        from ui import song_select  # the folder picker lives there now
+        from ui import song_select
 
         shown = []
         chosen = str(self.root)
@@ -500,9 +482,6 @@ class LibraryPageTests(unittest.TestCase):
         class ExplainBox:
             information = staticmethod(lambda parent, title, text: shown.append(text))
 
-        # Settings that start empty and remember the pick, like the real ones:
-        # start_library must take the "nothing stored" branch, and the scan
-        # that follows must read back what _choose_songs_folder just wrote.
         stored = {"library/songs_folder": ""}
         self.window.settings.string_value = lambda key, default="": stored.get(key, default)
         self.window.settings.bool_value = lambda key, default=False: bool(stored.get(key, default))
@@ -520,16 +499,15 @@ class LibraryPageTests(unittest.TestCase):
         self.assertEqual(stored["library/songs_folder"], chosen)
         self.assertTrue(shown, "no explanation before the folder picker")
         self.assertIsNotNone(self.window._scan_iterator)
-        # Setup counts as done only once a folder was really chosen.
         self.assertIs(stored["setup/completed"], True)
         self.window.scan_timer.stop()
 
     def test_setup_runs_again_when_a_folder_was_stored_but_setup_never_finished(self):
         """An install that predates the library still gets the first-run flow."""
         from ui import gui
-        from ui import song_select  # the folder picker lives there now
+        from ui import song_select
 
-        stored = {"library/songs_folder": str(self.root)}  # no setup/completed
+        stored = {"library/songs_folder": str(self.root)}
         self.window.settings.string_value = lambda key, default="": stored.get(key, default)
         self.window.settings.bool_value = lambda key, default=False: bool(stored.get(key, default))
         self.window.settings.set_value = lambda key, value: stored.__setitem__(key, value)
@@ -540,7 +518,7 @@ class LibraryPageTests(unittest.TestCase):
             "information": staticmethod(lambda parent, title, text: shown.append(text))
         })
         song_select.QFileDialog = type("FakeDialog", (), {
-            "getExistingDirectory": staticmethod(lambda *args, **kwargs: "")  # cancelled
+            "getExistingDirectory": staticmethod(lambda *args, **kwargs: "")
         })
         try:
             self.window._library.start()
@@ -550,10 +528,9 @@ class LibraryPageTests(unittest.TestCase):
         self.assertNotIn("setup/completed", stored)
 
     def test_second_start_lists_the_songs_before_the_walk_begins(self):
-        self.run_scan()  # writes the index
+        self.run_scan()
         self.window._library.start_scan()
         try:
-            # Not one file reopened yet, and the list is already complete.
             self.assertEqual(self.window._scan_files, 0)
             self.assertEqual(self.window.song_list.count(), 1)
         finally:
@@ -584,7 +561,6 @@ class LibraryPageTests(unittest.TestCase):
         self.window.song_list.setCurrentRow(0)
         self.window._library.open_selected_difficulty()
         opened = [frame.view_type for frame in self.window._editor_views]
-        # Song select opens a gameplay preview with the pair (owner, 2026-10-09).
         self.assertEqual(sorted(opened), ["chart", "gameplay", "sv"])
 
         self.window._back_to_library()
@@ -647,7 +623,7 @@ class LibraryPageTests(unittest.TestCase):
         library._preview_ms, library._resume_ms = 2000, 7345
         try:
             library._play_preview()
-            library._play_preview()  # EndOfMedia: round again
+            library._play_preview()
         finally:
             library.preview_player = real
         self.assertEqual(positions, [7345, 2000])
@@ -669,11 +645,6 @@ class LibraryPageTests(unittest.TestCase):
             **self.window.tool_shortcuts,
             **self.window._editor_keys.shortcut_for,
         }
-        # all_shortcut_definitions, not SHORTCUT_DEFINITIONS: every gimmick
-        # layer registers its own toolbox keys at gui import time, and they
-        # have to be wired too.
-        # back_to_songs is compared inside keyPressEvent instead of being
-        # registered, so Escape still reaches the views first.
         expected = {d.action_id for d in all_shortcut_definitions()} - {"back_to_songs"}
         self.assertEqual(set(wired), expected)
         for action_id, shortcut in wired.items():
@@ -692,9 +663,6 @@ class LibraryPageTests(unittest.TestCase):
         self.assertFalse(any(s.isEnabled() for s in self.window.tool_shortcuts.values()))
 
         self.window._editor_view_focus_changed(self.window.library_search, view)
-        # Only the Editor page's own toolbox comes back: every gimmick layer
-        # numbers its tools from 1 as well, and two enabled shortcuts on one
-        # key would make Qt fire neither (see _refresh_tool_shortcut_scope).
         editor_tools = [f"tool_{digit}" for digit in "1234567"]
         self.assertTrue(all(self.window.tool_shortcuts[a].isEnabled() for a in editor_tools))
         self.assertFalse(
@@ -757,7 +725,6 @@ class LibraryPageTests(unittest.TestCase):
         self._fake_message_box({"role": QMessageBox.DestructiveRole})
         self.window._back_to_library()
         self.assertEqual(self.window.page_stack.currentIndex(), gui.PAGE_LIBRARY)
-        # Nothing was written; the edit is still there in this session.
         self.assertTrue(self.window.state.history.dirty)
 
     def test_continue_without_saving_does_not_reprompt_until_edited_again(self):
@@ -771,8 +738,6 @@ class LibraryPageTests(unittest.TestCase):
         self.assertTrue(self.window._confirm_leaving_editor())
         self.assertTrue(self.window.state.history.dirty, "discarding must not write anything")
 
-        # No box this time: the acknowledged revision matches, so the state
-        # is filtered out of "dirty" before a prompt is ever built.
         original_box = gui.QMessageBox
 
         def _no_box(*args, **kwargs):
@@ -784,8 +749,6 @@ class LibraryPageTests(unittest.TestCase):
         finally:
             gui.QMessageBox = original_box
 
-        # A fresh edit bumps history.revision past the acknowledged one, so
-        # the prompt is legitimate again.
         self.window._place_note(self.window.state.source_path, "don", 3200, False)
         self._fake_message_box({"role": QMessageBox.RejectRole})
         self.assertFalse(self.window._confirm_leaving_editor())

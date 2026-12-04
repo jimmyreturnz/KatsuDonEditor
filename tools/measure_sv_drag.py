@@ -53,8 +53,6 @@ def _make_map(path: Path) -> None:
         "0,500,4,1,0,100,1,0",
     ]
     for i in range(POINT_COUNT):
-        # Spread across the map at 200ms apart, inherited (green) points --
-        # what a gimmick's own SV layer looks like, densely.
         lines.append(f"{200 + i * 200},-100,4,1,0,100,0,0")
     lines.append("")
     lines.append("[HitObjects]")
@@ -96,14 +94,9 @@ with tempfile.TemporaryDirectory() as tmp:
         print(f"{label}: {len(values)} calls, {total:.1f}ms total, "
               f"{total / len(values):.2f}ms/call")
 
-    # A drag from SV 1.0 to SV 3.0 sampled every pixel a mouse-move might
-    # actually deliver -- one distinct float per call, 8 decimals of it,
-    # exactly what `_y_to_sv` hands `_edit_sv_point` today.
     fine = [1.0 + i * (2.0 / 300) for i in range(300)]
     run(fine, "300 distinct values (today's behaviour)")
 
-    # The same range, but only 0.01-quantized values are ever distinct --
-    # which is what the report is asking for.
     coarse_seen = set()
     coarse = []
     for value in fine:

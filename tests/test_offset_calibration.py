@@ -166,7 +166,6 @@ class DialogKeyTests(unittest.TestCase):
         because a bare dialog is handed focus by the offscreen platform anyway
         and passes with or without the fix."""
         self.dialog.done(0)
-        # Held on self: a collected parent deletes the dialog before tearDown.
         self._parent = parent = QDialog()
         button = QPushButton("Calibrate", parent)
         parent.show()

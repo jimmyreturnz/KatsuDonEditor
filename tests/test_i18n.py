@@ -30,7 +30,6 @@ from PySide6.QtWidgets import QApplication
 ROOT = Path(__file__).resolve().parents[1]
 TS_PATH = ROOT / "translations" / "taiko_ja.ts"
 
-# Files whose visible strings are looked up through explicit contexts.
 SOURCE_FILES = ("ui/gui.py", "ui/settings_dialog.py", "ui/image_trace_dialog.py", "app/updater.py",
                 "audio/offset_calibration.py", "ui/config_sheet.py",
                 "ui/dialogs.py", "ui/common.py", "ui/misc_page.py")
@@ -109,7 +108,7 @@ def parameter_labels() -> tuple[set[str], set[str]]:
     covers both parameters.py originals and gui.py additions such as Font and
     Notes per Drawing.
     """
-    from ui import gui  # noqa: F401  (import for its PARAMETERS side effects)
+    from ui import gui
     from chart.parameters import PARAMETERS
 
     labels: set[str] = set()
@@ -232,14 +231,11 @@ class JapaneseLookupTests(unittest.TestCase):
             ("MainWindow", "Split Don / Kat"),
             ("MainWindow", "Duration"),
             ("MainWindow", "Now"),
-            # Parameters defined in parameters.py.
             ("Parameters", "Position X"),
             ("Parameters", "Position Y"),
             ("Parameters", "Traversal"),
-            # Parameters injected by gui.py.
             ("Parameters", "Font"),
             ("Parameters", "Notes per Drawing"),
-            # Dialogs.
             ("DrawingDialog", "Drawing"),
             ("ImageTraceDialog", "Trace Mode"),
             ("SettingsDialog", "Settings"),
@@ -301,13 +297,8 @@ class StableIdentifierTests(unittest.TestCase):
         from ui import gui
         from app import settings
 
-        # Test settings are seeded from the real ones, and a real session
-        # leaves its Fancy layout there -- one with the Transform dock closed
-        # hid the Swap button this test looks for. Start from the default.
         settings.SettingsManager().set_value("fancy/dock_state", "")
         window = gui.MainWindow()
-        # Closed after the test: a window still open at exit keeps the audio
-        # thread alive into interpreter shutdown, which exits 127 after OK.
         self.addCleanup(window.close)
         window.show()
         return window
@@ -316,9 +307,6 @@ class StableIdentifierTests(unittest.TestCase):
         for language in ("en", "ja"):
             with self.subTest(language=language):
                 window = self._build_window(language)
-                # swap_don_kat_button lives on the Fancy Arranger page; a
-                # descendant of a page that isn't current reports
-                # isVisible() False regardless of its own setVisible calls.
                 window.page_stack.setCurrentWidget(window.fancy_arranger_page)
                 combo = window.mode_combo
                 data = [combo.itemData(i) for i in range(combo.count())]

@@ -57,10 +57,9 @@ QSlider::sub-page:horizontal { border-radius: 2px; background: #ff66aa; }
 QSlider::handle:horizontal { width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; background: #e8edf3; }
 """
 
-# The specks drawn by IgnoreSpecksExample, as square sides in image pixels.
 SPECK_SIDES = (1, 2, 3, 4, 6, 9, 13)
 SPECK_SLIDER_MAX = 200
-SMOOTHING_SLIDER_STEPS = 2  # slider units per pixel: half-pixel steps, as the old spin box
+SMOOTHING_SLIDER_STEPS = 2
 
 
 def speck_outline_points(side: int) -> int:
@@ -186,7 +185,6 @@ class ThresholdExample(QWidget):
         bar = QRectF(1, 2, self.width() - 2, 16)
         gradient = QLinearGradient(bar.topLeft(), bar.topRight())
         if self.mode == "alpha":
-            # Transparent to opaque: the same artwork, fading in over a checker.
             painter.fillRect(bar, QColor("#d6d9de"))
             gradient.setColorAt(0, QColor(90, 167, 199, 0))
             gradient.setColorAt(1, QColor(90, 167, 199, 255))
@@ -200,7 +198,6 @@ class ThresholdExample(QWidget):
         painter.drawPath(path)
 
         split = bar.left() + bar.width() * self.threshold / 255
-        # _mask: dark traces at or below the threshold, light and alpha at or above.
         traced_low = (self.mode == "dark") != self.invert
         low = QRectF(bar.left(), bar.bottom() + 4, split - bar.left(), 3)
         high = QRectF(split, bar.bottom() + 4, bar.right() - split, 3)
@@ -233,7 +230,6 @@ class IgnoreSpecksExample(QWidget):
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
-        # Offset so a one-pixel speck is still big enough to see dropped.
         smallest, largest = 7.0, self.height() - 8.0
         step = (largest - smallest) / (max(SPECK_SIDES) - 1)
         slot = self.width() / len(SPECK_SIDES)
@@ -365,7 +361,6 @@ class TraceCanvas(QWidget):
         painter.setPen(QPen(theme.screen(FOCUS if hot else "#3a4554"), 1.6, Qt.DashLine))
         painter.setBrush(Qt.NoBrush)
         painter.drawRoundedRect(zone, 10, 10)
-        # A picture glyph: frame, hill, sun.
         centre = zone.center()
         glyph = QRectF(centre.x() - 26, centre.y() - 56, 52, 40)
         tone = theme.screen("#ff9dcc" if hot else "#7d8794")
@@ -406,8 +401,6 @@ class ImageTraceDialog(QDialog):
         self._loops = None
         self.strokes = []
         self.accepted_strokes = []
-        # Mode, threshold and invert redo the slow pass; a slider drag
-        # restarts this, so only where it comes to rest is traced.
         self._retrace = QTimer(self)
         self._retrace.setSingleShot(True)
         self._retrace.setInterval(220)
@@ -426,7 +419,6 @@ class ImageTraceDialog(QDialog):
         self._sync_examples()
         self._set_status(self.tr("Choose a picture to begin."))
 
-    # -- layout ---------------------------------------------------------
 
     def _build_preview(self) -> QVBoxLayout:
         column = QVBoxLayout()
@@ -608,7 +600,6 @@ class ImageTraceDialog(QDialog):
         row.addWidget(self.buttons)
         return foot
 
-    # -- state ----------------------------------------------------------
 
     def mode(self) -> str:
         return self.mode_tiles.checkedButton().mode
@@ -651,7 +642,6 @@ class ImageTraceDialog(QDialog):
         self.status.setProperty("warn", warn)
         self.status.style().polish(self.status)
 
-    # -- tracing --------------------------------------------------------
 
     def choose_image(self) -> None:
         filename, _ = QFileDialog.getOpenFileName(self, self.tr("Choose Image"), "", self.tr("Images (*.png *.jpg *.jpeg *.webp *.bmp)"))
@@ -674,7 +664,6 @@ class ImageTraceDialog(QDialog):
         if self.image is None:
             return
         self._set_status(self.tr("Tracing..."))
-        # The pass holds the GUI thread for up to ~2s; say so before it does.
         self.status.repaint()
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
@@ -695,7 +684,6 @@ class ImageTraceDialog(QDialog):
         else:
             self._set_status(self.tr("No outlines found. Try another Trace Mode, or move Threshold."), warn=True)
 
-    # -- drag and drop --------------------------------------------------
 
     @staticmethod
     def _dropped_image(event) -> Path | None:

@@ -38,11 +38,8 @@ from model.hit_object import HITSOUND_CLAP, HITSOUND_FINISH, HITSOUND_WHISTLE, K
 from osu_io.timing import active_uninherited_at
 from ui.chart_views import editor_timeline_metadata
 
-# The Gimmick page's layers W, E and R reach: the plain chart and the fake
-# slider layer, the two whose Don and Kat are notes (owner, 2026-10-24).
 KEYED_GIMMICK_LAYERS = ("chart", "fake_slider")
 
-# What osu! steps by with Shift held (`Editor.seek`: amount 4 instead of 1).
 SHIFT_SEEK_STEPS = 4
 
 
@@ -88,10 +85,6 @@ class EditorKeys(QObject):
     A QObject child of the window, so the focus connection below goes with it.
     """
 
-    # (action_id, method, args, pages) -- pages: "both" or "editor". The
-    # selection edits stay on the Editor page: on the Gimmick page a note is
-    # part of a structure, and what a key should do to a structure is not
-    # something osu! has an answer for.
     ACTIONS = (
         ("seek_first_note", "_seek_first_note", (), "both"),
         ("play_from_start", "_play_from_start", (), "both"),
@@ -130,9 +123,6 @@ class EditorKeys(QObject):
             for name, page in self._pages.items():
                 if pages == "editor" and name != "editor":
                     continue
-                # On the page, not the window: Qt then only matches it while
-                # focus is somewhere on that page, which is what keeps the
-                # arrows off song select (it has its own).
                 shortcut = QShortcut(sequence, page)
                 shortcut.setContext(Qt.WidgetWithChildrenShortcut)
                 shortcut.activated.connect(
@@ -156,16 +146,13 @@ class EditorKeys(QObject):
                 shortcut.setKey(sequence)
 
     def _focus_changed(self, _old, new) -> None:
-        # Disabled outright rather than declining in the handler: a matched
-        # shortcut has consumed its key either way.
         enabled = not takes_editor_keys_from(new)
         for shortcut in self.shortcuts:
             shortcut.setEnabled(enabled)
 
-    # -- where the keys act --------------------------------------------------
 
     def _page(self) -> str:
-        from ui.gui import PAGE_GIMMICK  # gui imports this module
+        from ui.gui import PAGE_GIMMICK
         return "gimmick" if self.window.page_stack.currentIndex() == PAGE_GIMMICK else "editor"
 
     def _frames(self) -> list:
@@ -193,14 +180,11 @@ class EditorKeys(QObject):
         view.seek_requested.emit(view.current_time)
         view.update()
 
-    # -- seeking ---------------------------------------------------------------
 
     def _seek_steps(self, direction: int, steps: int) -> None:
         view = self._view()
         if view is None:
             return
-        # The wheel's own step, so a key and a notch land on the same
-        # millisecond: one snap paused, one beat while playing.
         divisor = 1 if view.is_playing else view.snap_divisor
         target = view.current_time
         for _ in range(steps):
@@ -215,7 +199,6 @@ class EditorKeys(QObject):
         times = [note.time for note in state.document.hit_objects]
         self._seek_to_neighbour(view, times, direction)
 
-    # -- osu!'s transport: Z, X, C ---------------------------------------------
 
     def _seek_first_note(self) -> None:
         view = self._view()
@@ -273,8 +256,6 @@ class EditorKeys(QObject):
             index = 0 if direction > 0 else len(frames) - 1
         else:
             index = max(0, min(len(frames) - 1, current + direction))
-        # Through Qt's focus, so the window's own focus handling rims the
-        # frame and brings up its tool row exactly as a click would.
         self._content(frames[index]).setFocus(Qt.OtherFocusReason)
 
     def _set_snap(self, divisor: int) -> None:
@@ -284,7 +265,6 @@ class EditorKeys(QObject):
         if index >= 0:
             combo.setCurrentIndex(index)
 
-    # -- editing the selection -------------------------------------------------
 
     def _state_for(self, view):
         if view is None:
@@ -331,15 +311,12 @@ class EditorKeys(QObject):
 
     def _toggle_kat(self, bit: int) -> None:
         view, state, notes = self._selection()
-        # Circles only: a drumroll or a fake slider has no don or kat of its own.
         circles = [note for note in notes if note.is_circle]
         if circles:
             self._set_hitsounds(view, state, circles, toggled_kat([n.hit_sound for n in circles], bit))
             return
         if notes or bit != HITSOUND_WHISTLE:
             return
-        # Nothing selected: W is the Don/Kat switch, osu!'s whistle toggle
-        # deciding what the next placement is.
         buttons = self._tool_buttons()
         if "don" in buttons and "kat" in buttons:
             (buttons["don"] if buttons["kat"].isChecked() else buttons["kat"]).setChecked(True)
@@ -364,7 +341,7 @@ class EditorKeys(QObject):
         ], "set_note_fields")
 
     def _reverse_selection(self) -> None:
-        from ui.gui import extras_at  # gui imports this module
+        from ui.gui import extras_at
         view, state, notes = self._selection()
         if len(notes) < 2:
             return
@@ -382,8 +359,6 @@ class EditorKeys(QObject):
         if view is None or not (notes or view.selected_timing_uids):
             return
         self.window.copy_selection()
-        # Then exactly what Delete does in the view, so a cut is a copy plus
-        # the same removal, structures and undo steps included.
         if notes:
             view.notes_delete_requested.emit([note.uid for note in notes])
         if view.selected_timing_uids:

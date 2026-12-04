@@ -143,7 +143,6 @@ class PlayPauseGlyphTests(unittest.TestCase):
             self.assertEqual(glyph.progress, 1.0)
             glyph.set_playing(False)
             self.assertEqual(glyph.progress, 0.0)
-        # Every corner has a partner: the two shapes morph point for point.
         self.assertEqual([len(quad) for quad in motion.PlayPauseGlyph.PLAY],
                          [len(quad) for quad in motion.PlayPauseGlyph.PAUSE])
 

@@ -100,7 +100,6 @@ def _turn_priority(previous, current, candidate):
     outgoing = (candidate[0] - current[0], candidate[1] - current[1])
     cross = incoming[0] * outgoing[1] - incoming[1] * outgoing[0]
     dot = incoming[0] * outgoing[0] + incoming[1] * outgoing[1]
-    # Clockwise/right turn, straight, left turn, reverse.
     if cross > 0:
         return 0
     if cross == 0 and dot > 0:

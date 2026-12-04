@@ -24,8 +24,6 @@ import os
 import sys
 from pathlib import Path
 
-# Real platform unless one is forced: the offscreen plugin ships no fonts,
-# so every glyph measures as an identical tofu box and this reports nothing.
 if "--offscreen" in sys.argv:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -74,13 +72,11 @@ def report(name: str, root) -> int:
     for button in root.findChildren(QToolButton):
         if not button.text() or not button.isVisible():
             continue
-        # The label is the one Qt paints; elided means it did not fit.
         button.ensurePolished()
         metrics = QFontMetrics(button.font(), button)
         room = button.contentsRect().width() - 6
         if button.popupMode() == QToolButton.InstantPopup or button.menu() is not None:
-            room -= 14  # the menu arrow
-        # A label may be broken over two lines (TileLabelFitter): its widest.
+            room -= 14
         want = max(metrics.horizontalAdvance(line) for line in button.text().replace("&&", "&").split("\n"))
         if want > room:
             bad += 1
@@ -107,8 +103,6 @@ app.processEvents()
 short = report("MainWindow", window)
 
 if "--pages" in sys.argv:
-    # The Editor, Gimmick and Fancy pages only build their rows once a map is
-    # open, so a sample map is opened and each page shown in turn.
     import tempfile
     from tests.osu_fixtures import write_fixture
     sample = tempfile.TemporaryDirectory()
@@ -121,8 +115,6 @@ if "--pages" in sys.argv:
         short += report(f"{page_name} page", window)
 
 if "--gimmick" in sys.argv:
-    # Where most of the app's checkable pink buttons live: six tool rows, one
-    # per layer, and the selected button in each is the widest state there is.
     from unittest.mock import patch
 
     class _Entry:

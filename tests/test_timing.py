@@ -62,7 +62,6 @@ class ParseTests(unittest.TestCase):
         points = parse_timing_points(lines_of(FULL_V14))
         self.assertEqual(len(points), 4)
         self.assertEqual([int(p.time) for p in points], [0, 2000, 4000, 6000])
-        # Hit-object and colour lines also contain commas and must not appear.
         self.assertTrue(all(p.time <= 6000 for p in points))
 
     def test_source_line_index_is_recorded(self):

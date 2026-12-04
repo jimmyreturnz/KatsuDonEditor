@@ -48,9 +48,6 @@ profile = "--profile" in sys.argv
 
 app = QApplication.instance() or QApplication([])
 window = gui.MainWindow()
-# Paint cost scales with pixels, and the offscreen platform's default screen
-# is far smaller than a real maximized window -- measuring at 758x180 would
-# understate every number here by the ratio of the areas.
 size = sys.argv[sys.argv.index("--size") + 1] if "--size" in sys.argv else "1920x1080"
 window.resize(*map(int, size.split("x")))
 window.show()
@@ -58,9 +55,6 @@ window._load_map_path(path, refresh_difficulties=True)
 app.processEvents()
 
 if "--gimmick" in sys.argv:
-    # The heavy layout: the gimmick page opens a band per layer, so the frame
-    # cost is multiplied by however many are on screen. Entering it normally
-    # asks a question in a dialog; answer it the way the tests do.
     from unittest.mock import patch
 
     class _Entry:
@@ -82,18 +76,10 @@ if "--gimmick" in sys.argv:
     app.processEvents()
 
 if "--gameplay" in sys.argv:
-    # The gameplay preview is the only view that draws the skin's playfield --
-    # a full-width bar blit, a tiled scrolling background and a per-note kiai
-    # silhouette -- and none of that is measured by a run without one open.
     window._add_editor_view("gameplay", path)
     app.processEvents()
 
 if "--all-charts" in sys.argv:
-    # "Open a chart for every difficulty" multiplies the per-frame broadcast:
-    # _render_gameplay_frame calls set_time(force=True) on every entry of
-    # _chart_views and each one repaints. One or two views is what every
-    # earlier run here measured, so the cost of five to ten is a number this
-    # harness did not have.
     for _label, difficulty in window._taiko_difficulty_entries():
         if any(
             getattr(frame, "difficulty_path", None) == difficulty
@@ -107,8 +93,6 @@ if "--all-charts" in sys.argv:
     print(f"     {charts} chart views open")
 
 if "--skin" in sys.argv:
-    # The skinned path costs more than the built-in one (blits instead of
-    # cached ellipses), so "is it fast enough" has to be asked with a skin on.
     name = sys.argv[sys.argv.index("--skin") + 1]
     window.settings.set_value("appearance/skin", name)
     window._apply_appearance_settings()
@@ -122,43 +106,23 @@ if "--autoplay" in sys.argv:
     app.processEvents()
 
 if "--focused" in sys.argv:
-    # The focused view carries the living rim (motion.paint_living_rim), the
-    # only per-frame motion on these pages; nothing is focused until a click.
     frames_on_page = [*window._editor_views, *window._gimmick_views]
     window._mark_focused_view(frames_on_page[0].content)
     print("     focused: first view (living rim on)")
     app.processEvents()
 
 if "--no-motion" in sys.argv:
-    # What "Animation effects" off does: the rim stands still, its clock stops.
     from ui import motion
     motion.reduced_motion = lambda: True
     motion.RimClock.shared()._timer.stop()
     print("     motion: off")
 
 if "--view-opacity" in sys.argv:
-    # Under 100% every lane gives up WA_OpaquePaintEvent, so each frame also
-    # repaints the frame sheet and the page's backdrop beneath it.
     percent = int(sys.argv[sys.argv.index("--view-opacity") + 1])
     window._apply_view_opacity(percent)
     print(f"     view opacity: {percent}%")
     app.processEvents()
 
-# The track is still decoding when the window is ready, and the decode
-# delivers every buffer through Python on the engine thread -- array building
-# and a mono downmix, all holding the GIL -- while each one also re-announces
-# the growing duration to every timing bar. For about a second after a load,
-# every frame here competes with that. Measured: with six charts open, frames
-# 0-95 in a row ran over budget and 1 of the next 205 did, and every figure this
-# harness printed before this wait included that second -- "34% over budget"
-# for six charts was the load, not the charts. `--no-settle` measures it on
-# purpose.
-#
-# Settled on decoded *samples*, not on `player.duration()`: the decoder reports
-# the full duration from the file's metadata almost at once, so waiting for the
-# duration to stop changing waited for nothing while the decode ran on. Read
-# off the engine's own buffer -- a private attribute, and fine for a harness,
-# which exists to look at exactly what the app does not expose.
 if "--no-settle" not in sys.argv:
     began = perf_counter()
     from audio import audio_engine
@@ -188,9 +152,6 @@ for name in ("_chart_views", "_sv_views", "_gameplay_views", "_density_views", "
 
 
 if "--drag" in sys.argv:
-    # A view carried by its header (motion.ReorderDrag), down the stack and
-    # back for `frames` frames: the gaps between the overlay's own paints and
-    # what each costs. The owner asked for this one to be "sooooo smooth".
     from PySide6.QtCore import QEventLoop, QPoint, QTimer
     frames_on_page = [f for f in (*window._gimmick_views, *window._editor_views) if f.isVisible()]
     frame = frames_on_page[0]
@@ -211,7 +172,6 @@ if "--drag" in sys.argv:
     step = [0]
 
     def carry() -> None:
-        # A triangle wave over the whole stack, one pass each way.
         t = step[0] / max(1, frames - 1)
         drag.follow(start.y() + round(span * (1 - abs(1 - 2 * t)) * 0.9))
         step[0] += 1
@@ -226,7 +186,7 @@ if "--drag" in sys.argv:
     loop = QEventLoop()
     pointer.start()
     loop.exec()
-    drag.order = list(range(len(drag.items)))  # nothing moved for real
+    drag.order = list(range(len(drag.items)))
     drag.drop()
     gaps = sorted((b - a) * 1000.0 for a, b in zip(stamps, stamps[1:]))
     costs = sorted(paints)
@@ -240,12 +200,6 @@ if "--drag" in sys.argv:
 
 
 if "--playing" in sys.argv:
-    # Every run below this block renders with the song *stopped*, so the
-    # audio thread's time-stretch -- pure Python, holding the GIL -- has never
-    # been in the same measurement as a frame. Here the song really plays and
-    # the app's own 4ms PreciseTimer drives its own _render_gameplay_frame.
-    # The timer already holds a bound method, so replacing the attribute would
-    # time nothing (tests/test_window_lifecycle.py); reconnect the signal.
     from PySide6.QtCore import QEventLoop, QTimer
     rate = float(sys.argv[sys.argv.index("--playing") + 1])
     seconds = frames / 120.0
@@ -258,8 +212,6 @@ if "--playing" in sys.argv:
         began = perf_counter()
         window._render_gameplay_frame()
         if window._last_broadcast_position != before:
-            # update() only schedules the paint; it lands in this same
-            # event-loop pass, so the gap between frames is what shows a drop.
             stamps.append(began)
 
     timer.timeout.connect(timed_frame)
@@ -279,11 +231,6 @@ if "--playing" in sys.argv:
     def q(values, p): return values[min(len(values) - 1, int(len(values) * p))]
     print(f"\nplaying at {rate}x for {seconds:.1f}s from {at:.0f} ms: "
           f"{len(stamps)} frames ({len(stamps) / seconds:.1f}/s, 120 wanted)")
-    # Only the gap means anything here: update() queues the paint for later in
-    # the same loop pass, so timing the broadcast itself measures set_time and
-    # none of the painting.
-    # The render timer ticks every 4ms, so a healthy gap is 8 or 12ms, never
-    # 8.33 -- a gap past 12.5 is a frame that was due and did not happen.
     print(f"  frame gap   median {q(gaps, .5):6.2f}ms   p95 {q(gaps, .95):6.2f}ms   "
           f"p99 {q(gaps, .99):6.2f}ms   max {gaps[-1]:6.2f}ms")
     late = [(t, g) for t, g in timeline if g > 12.5]
@@ -308,10 +255,6 @@ def render_one(position: float) -> None:
     for bar in window._timing_bars:
         bar.set_time(position)
         bar.set_viewport(position, window.timeline.window_ms)
-    # update() + one processEvents, not repaint() per widget: the app never
-    # forces a synchronous per-widget backing-store flush, and measuring that
-    # way charges every view its own compositing pass instead of the single
-    # coalesced one a real frame gets.
     for _name, group in views:
         for view in group:
             if view.isVisible():
@@ -325,7 +268,7 @@ if "--at" in sys.argv:
 print(f"     from {start:.0f} ms")
 step = 1000.0 / 120.0
 
-render_one(start)  # warm up caches, JIT-free but Qt has its own first-paint cost
+render_one(start)
 
 times = []
 if profile:
@@ -339,8 +282,6 @@ for index in range(frames):
 if profile:
     profiler.disable()
 
-# Per view: which of them actually costs the frame. Same positions, one view
-# at a time, so an expensive one cannot hide behind the others.
 print()
 print("per view, median paint of 120 frames:")
 rows = []

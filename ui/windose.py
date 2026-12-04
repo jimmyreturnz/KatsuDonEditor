@@ -25,12 +25,9 @@ from ui import theme
 STRIPE_A = "#bbddff"
 STRIPE_B = "#eeaaff"
 STRIPE_WIDTH = 34
-# A whole number of stripe periods, so the tile repeats seamlessly; large
-# enough that the stickers on it do not read as a grid (at 408px they did).
 TILE = STRIPE_WIDTH * 2 * 11
 STICKERS = 22
 
-# 1 = outline, 2 = fill, 3 = shine. Drawn at PIXEL px per bitmap pixel.
 SPRITES = {
     "heart": (["0110110", "1221221", "1232221", "0122210", "0012100", "0001000"],
               ("#c2185b", "#ff7baf", "#ffebfa")),
@@ -47,11 +44,10 @@ SPRITES = {
 }
 
 
-# Window chrome, as pink-theme keys so the theme map hands NSO its own.
-OUTLINE = "#ff66aa"       # focus: NSO's heart pink
-TITLE_BAR = "#2a3341"     # raised: NSO's pink
-TITLE_INK = "#e8edf3"     # text: NSO's ink
-BUTTON_FACE = "#11151c"   # lane step in the chrome map: NSO's palest pink
+OUTLINE = "#ff66aa"
+TITLE_BAR = "#2a3341"
+TITLE_INK = "#e8edf3"
+BUTTON_FACE = "#11151c"
 
 
 def active() -> bool:
@@ -114,7 +110,6 @@ class TitleBar(QWidget):
         if hover != self._hover:
             self._hover = hover
             self.update()
-        # Unhandled, so a drag on the bar still moves the dock.
         event.ignore()
 
     def leaveEvent(self, event) -> None:
@@ -181,8 +176,6 @@ def dress_docks(docks) -> None:
             current.deleteLater()
 
 
-# Added to the dock area's sheet under window chrome: the dock's content
-# outlined like a Windose window body, its title bar sitting on top.
 DOCK_CHROME = (
     "QDockWidget > QWidget { border: 2px solid #ff66aa; border-top: 0; }"
 )
@@ -215,17 +208,11 @@ def wallpaper_tile() -> QPixmap:
     painter = QPainter(tile)
     painter.setPen(Qt.NoPen)
     painter.setBrush(QColor(STRIPE_B))
-    # Stripes along x + y: every second band of STRIPE_WIDTH, drawn twice the
-    # tile wide so the bands crossing a corner are whole.
     for start in range(-TILE, TILE * 2, STRIPE_WIDTH * 2):
         painter.drawPolygon(QPolygon([
             QPoint(start, 0), QPoint(start + STRIPE_WIDTH, 0),
             QPoint(start + STRIPE_WIDTH - TILE, TILE), QPoint(start - TILE, TILE),
         ]))
-    # Stickers on a fixed seed, kept a sticker's width from the edges so none
-    # is cut where the tile repeats.
-    # Placed on a jittered grid rather than at random, so no two crowd each
-    # other and no stretch of the floor goes bare.
     rng = random.Random(7)
     names = ("heart", "star", "moon", "spark", "bow", "heart", "star", "spark")
     side = round(STICKERS ** 0.5)
@@ -278,14 +265,10 @@ def dress_title_bar(window: QWidget) -> None:
     if sys.platform != "win32":
         return
     import ctypes
-    # DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR; 0xFFFFFFFF
-    # is DWMWA_COLOR_DEFAULT.
     def colorref(key: str) -> int:
         c = theme.color(key)
         return c.red() | c.green() << 8 | c.blue() << 16
     wanted = active()
-    # Not even a window handle under any other theme, unless NSO set colours
-    # there to take back: winId() makes the window native before it shows.
     if not wanted and not window.property("titleBarDressed"):
         return
     window.setProperty("titleBarDressed", wanted)
@@ -323,10 +306,6 @@ if __name__ == "__main__":
     from PySide6.QtGui import QGuiApplication
     app = QGuiApplication([])
     image = wallpaper_tile().toImage()
-    # Seamless: the stripes depend on x + y only, so the pixel past the right
-    # edge, (TILE, y), is the left edge's (0, y). Its diagonal neighbour on
-    # this side of the seam is (TILE - 1, y + 1), the same x + y as (0, y).
-    # The stickers keep 4px clear of every edge, so these are stripe pixels.
     seam = [(image.pixelColor(TILE - 1, y + 1).name(), image.pixelColor(0, y).name()) for y in range(TILE - 1)]
     assert all(a == b for a, b in seam), sum(a != b for a, b in seam)
     print("ok", TILE)

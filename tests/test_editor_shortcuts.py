@@ -40,9 +40,7 @@ class PureRulesTests(unittest.TestCase):
         self.assertEqual(toggled_bits([2, 10], 2), [0, 8])
 
     def test_kat_toggle_goes_by_kat_not_by_the_bit(self):
-        # A clap kat is a kat: W turns an all-kat selection back into dons.
         self.assertEqual(toggled_kat([8, 2 | 4], 2), [0, 4])
-        # Mixed: the dons become kats, the kat keeps its own sound.
         self.assertEqual(toggled_kat([0, 8, 4], 2), [2, 8, 6])
 
 
@@ -86,7 +84,6 @@ class EditorKeysTests(unittest.TestCase):
     def _note_at(self, time):
         return next(n for n in self.window.state.document.hit_objects if n.time == time)
 
-    # -- seeking ---------------------------------------------------------------
 
     def test_right_steps_one_snap_exactly_as_a_wheel_notch_does(self):
         expected = wheel_seek_time(self.view.snap_points, 1000.0, 1, 4)
@@ -114,8 +111,6 @@ class EditorKeysTests(unittest.TestCase):
         self.assertEqual(self._now(), 2000.0)
 
     def test_shift_digit_sets_the_snap(self):
-        # As a synthetic event carries it; a physical Shift+3 arrives as "#"
-        # on a US layout, which Qt's Windows key mapper also offers as Shift+3.
         self._key(Qt.Key_3, Qt.ShiftModifier)
         self.assertEqual(self.window.editor_snap_combo.currentData(), 3)
         self.assertEqual(self.view.snap_divisor, 3)
@@ -130,7 +125,6 @@ class EditorKeysTests(unittest.TestCase):
         self.assertTrue(takes_editor_keys_from(spin))
         self.assertFalse(takes_editor_keys_from(self.view))
 
-    # -- editing the selection ---------------------------------------------------
 
     def test_w_toggles_whistle_as_one_undo_step(self):
         self._select(1000)
@@ -200,11 +194,9 @@ class EditorKeysTests(unittest.TestCase):
     def test_ctrl_d_clones_one_measure_after_the_last_selected(self):
         self._select(1000, 1500)
         self._key(Qt.Key_D, Qt.ControlModifier)
-        # 1500 + one 4/4 measure of 500ms beats.
         self.assertEqual(self._note_at(3500).note_kind, "don")
         self.assertEqual(self._note_at(4000).note_kind, "big_don")
 
-    # -- views -------------------------------------------------------------------
 
     def test_down_and_up_move_focus_between_views(self):
         keys = self.window._editor_keys

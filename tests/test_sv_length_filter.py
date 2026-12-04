@@ -57,9 +57,6 @@ class _Fixture:
         self.document.hit_objects = [
             _fake_slider(1000, -0.001), _fake_slider(2000, -0.0011), _fake_slider(3000, -0.001),
         ]
-        # The fixture's own green lines would otherwise sit in this range too
-        # and confuse an end-to-end "only these milliseconds gained a point"
-        # assertion -- this class is about the filter, not the fixture's SV.
         self.document.timing_points = [
             p for p in self.document.timing_points
             if p.uninherited or not (500 <= p.time <= 3500)

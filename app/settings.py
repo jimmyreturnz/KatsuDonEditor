@@ -14,18 +14,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-# How opaque the editor layers draw their notes, as a percentage. The notes
-# are translucent so the snap grid, the barlines and the SV curve stay readable
-# *through* them, and where that balance sits is a preference: a dense gimmick
-# map wants the grid showing, a sparse one wants the notes solid. The alphas in
-# TimelineGameplay.__init__ are the built-in look, so this is the number that
-# reproduces them -- see TimelineGameplay.set_note_opacity.
 NOTE_OPACITY_DEFAULT_PERCENT = 70
 NOTE_OPACITY_MIN_PERCENT = 20
 
 ORGANIZATION_NAME = "jimmyreturnz"
-# The old name on purpose: QSettings keys its storage on it, so renaming it
-# would drop every setting and the song index.
 APPLICATION_NAME = "TaikoFancyArranger"
 
 
@@ -88,36 +80,17 @@ class ShortcutDefinition:
     label: str
     category: str
     default: str
-    # Which toolbox owns this binding, "" for one that is live everywhere.
-    # Only one toolbox is ever reachable at a time -- the Editor page's, or
-    # the one gimmick layer that has focus -- so every one of them can bind
-    # its first tool to "1" without those being conflicts. `duplicate_shortcuts`
-    # and the QShortcut enabling in gui.py both key off this.
     scope: str = ""
 
 
-# The Editor page's own toolbox. A per-layer category is built the same way
-# in gui.py, so every toolbox reads as "Tools -- <the toolbox>" in Settings.
 TOOLS_EDITOR_CATEGORY = "Tools — Editor"
 
-# Every keyboard action the app registers as a real QShortcut, so the Settings
-# dialog's list is the whole truth rather than three of them. Keys handled
-# inside a widget's own keyPressEvent (Delete, Ctrl+A) stay out: they are
-# scoped to the focused view, not app-level bindings, and listing them here
-# would promise a rebind the widget would ignore. `back_to_songs` is the one
-# exception -- it is compared against in MainWindow.keyPressEvent rather than
-# registered, because a real shortcut would take Escape away from the views.
 SHORTCUT_DEFINITIONS: tuple[ShortcutDefinition, ...] = (
     ShortcutDefinition("play_pause", "Play/Pause", "Playback", "Space"),
-    # osu!'s editor transport keys (owner, 2026-10-17): Z to the first note,
-    # X to 00:00:000 and playing, C a second Play/Pause.
     ShortcutDefinition("seek_first_note", "Seek to the first note", "Playback", "Z"),
     ShortcutDefinition("play_from_start", "Play from the start", "Playback", "X"),
     ShortcutDefinition("play_pause_alt", "Play/Pause (second key)", "Playback", "C"),
-    # Song select's F5, in the editor: re-read the chart from its .osu.
     ShortcutDefinition("reload_chart", "Reload the chart from disk", "Playback", "F5"),
-    # Tuned by ear while a chart plays at a slow rate, where the gap between a
-    # note and its music is several times longer than at 1.0x.
     ShortcutDefinition("hitsound_offset_earlier", "Hitsound offset: 1ms earlier", "Playback", "Ctrl+["),
     ShortcutDefinition("hitsound_offset_later", "Hitsound offset: 1ms later", "Playback", "Ctrl+]"),
     ShortcutDefinition("undo", "Undo", "Editing", "Ctrl+Z"),
@@ -126,8 +99,6 @@ SHORTCUT_DEFINITIONS: tuple[ShortcutDefinition, ...] = (
     ShortcutDefinition("paste", "Paste", "Editing", "Ctrl+V"),
     ShortcutDefinition("resnap", "Resnap to each object's own grid", "Editing", "Ctrl+R"),
     ShortcutDefinition("scale_sv", "Scale the selected green lines' SV", "Editing", "Ctrl+M"),
-    # osu!'s editor keys (ui/editor_keys.py; chosen with the owner against
-    # current osu!lazer and the stable wiki, 2026-10-11).
     ShortcutDefinition("toggle_new_combo", "Toggle new combo on the selection", "Editing", "Q"),
     ShortcutDefinition("toggle_whistle", "Kat (whistle): the selection, else switch Don/Kat", "Editing", "W"),
     ShortcutDefinition("toggle_finish", "Finisher: the selection, else the Finisher toggle", "Editing", "E"),
@@ -167,11 +138,6 @@ SHORTCUT_DEFINITIONS: tuple[ShortcutDefinition, ...] = (
     ShortcutDefinition("tool_7", "Tool 7: New combo", TOOLS_EDITOR_CATEGORY, "7", "editor"),
 )
 
-# Definitions owned by a module this one must not import. gui.py imports
-# settings, so the gimmick page's per-layer toolboxes -- one set of tool keys
-# per layer, derived from the layer tables that live in gui.py -- can only be
-# handed over in this direction. Registering them rather than restating them
-# here is what makes a seventh layer arrive with its own keys for free.
 _REGISTERED_DEFINITIONS: list[ShortcutDefinition] = []
 
 

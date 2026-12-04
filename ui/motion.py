@@ -18,18 +18,11 @@ from PySide6.QtWidgets import QAbstractScrollArea, QWidget
 from ui import theme
 from ui.smooth_scroll import reduced_motion
 
-# The pink theme's focus colour; theme.color() moves it to the active theme's.
 FOCUS = "#ff66aa"
-# The pink theme's filled-button colour. A sheen lights a *button*, so it is
-# the button's own hue: in pink both are pink, but Monokai's tabs fill green
-# and its rims are #f92672, and a pink glow on a green tab read as wrong.
 PRIMARY = "#f3a6bd"
 
-# One lap of the two lights round a rim, and one breath of its glow. Slow on
-# purpose: the owner's verdict on the first, faster version was "more subtle".
 RIM_LAP_MS = 5000
 RIM_BREATH_MS = 3200
-# 30 frames a second is plenty for a light this slow, and half the wakeups.
 RIM_FRAME_MS = 33
 
 
@@ -79,7 +72,6 @@ class RimClock(QObject):
             try:
                 callback()
             except RuntimeError:
-                # Its widget was deleted without unsubscribing.
                 self._subscribers.remove(callback)
         if not self._subscribers:
             self._timer.stop()
@@ -125,7 +117,6 @@ def paint_living_rim(painter: QPainter, rect: QRectF, radius: float, width: floa
         painter.restore()
         return
 
-    # The glow first, under the rim: a wider, faint stroke just inside it.
     breath = 0.5 - 0.5 * math.cos(2 * math.pi * clock.phase(RIM_BREATH_MS))
     glow = QColor(focus)
     glow.setAlphaF(0.06 + 0.12 * breath)
@@ -138,7 +129,6 @@ def paint_living_rim(painter: QPainter, rect: QRectF, radius: float, width: floa
     bright.setAlphaF(0.95)
     white = QColor(255, 255, 255, 178)
     gradient = QConicalGradient(rect.center(), -360.0 * clock.phase(RIM_LAP_MS))
-    # Two lights half a lap apart, each a narrow peak on the steady rim.
     for start in (0.0, 0.5):
         gradient.setColorAt(start + 0.00, base)
         gradient.setColorAt(start + 0.37, base)
@@ -233,7 +223,6 @@ class _SheenOverlay(QWidget):
         painter.setClipPath(clip)
         focus = theme.color(PRIMARY)
         if sheen.glow > 0.0:
-            # The glow rises from the button's foot, as in the mockup.
             rise = QLinearGradient(rect.bottomLeft(), rect.topLeft())
             low = QColor(focus)
             low.setAlphaF(0.32 * sheen.glow)
@@ -246,7 +235,6 @@ class _SheenOverlay(QWidget):
             painter.setBrush(Qt.NoBrush)
             painter.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), 5, 5)
         if sheen.sweep < 1.0:
-            # A skewed band of light crossing left to right.
             width = rect.width() * 0.45
             x = -width + (rect.width() + width * 2) * sheen.sweep
             band = QLinearGradient(QPointF(x, 0), QPointF(x + width, 0))
@@ -312,8 +300,6 @@ class MorphRect(QWidget):
             a.width() + (b.width() - a.width()) * t,
             a.height() + (b.height() - a.height()) * t,
         )
-        # Pinched in the middle of the flight, so it reads as moving rather
-        # than as a box being resized.
         pinch = math.sin(math.pi * t)
         return rect.adjusted(rect.width() * 0.06 * pinch, rect.height() * 0.1 * pinch,
                              -rect.width() * 0.06 * pinch, -rect.height() * 0.1 * pinch)
@@ -357,8 +343,6 @@ class ReorderDrag(QWidget):
     FOLLOW_MS = 45.0
     LIFT_SCALE = 1.02
     FRAME_MS = 8
-    # Within this far of the scroll area's top or bottom, the stack scrolls,
-    # faster the nearer the edge.
     EDGE_PX = 48
 
     def __init__(self, container: QWidget, items: list, dragged: QWidget, global_pos: QPoint, on_drop) -> None:
@@ -397,7 +381,6 @@ class ReorderDrag(QWidget):
         self._timer.timeout.connect(self._tick)
         self._timer.start()
 
-    # -- where everything wants to be -------------------------------------------
 
     def slots(self) -> dict[int, float]:
         y, slots = float(self.top), {}
@@ -411,8 +394,6 @@ class ReorderDrag(QWidget):
         which slot that puts it in."""
         y = self.parentWidget().mapFromGlobal(QPoint(0, global_y)).y() - self.grab_offset
         height = self.rects[self.index].height()
-        # Held inside the stack, give or take half a view, so it cannot be
-        # carried off into the empty page below the last one.
         self.drag_y = max(self.bounds.top() - height / 2, min(self.bounds.bottom() - height / 2, y))
         centre = self.drag_y + height / 2
         others = [index for index in self.order if index != self.index]
@@ -428,7 +409,6 @@ class ReorderDrag(QWidget):
     def new_index(self) -> int:
         return self.order.index(self.index)
 
-    # -- input --------------------------------------------------------------------
 
     def mouseMoveEvent(self, event) -> None:
         if not self.dropping:
@@ -450,7 +430,6 @@ class ReorderDrag(QWidget):
         self.releaseMouse()
         self.releaseKeyboard()
 
-    # -- frames -------------------------------------------------------------------
 
     def _autoscroll(self) -> None:
         area = self.scroll_area
@@ -509,7 +488,6 @@ class ReorderDrag(QWidget):
                 painter.drawPixmap(QPointF(self.rects[index].left(), self.ys[index]), self.pixmaps[index])
         rect = QRectF(self.rects[self.index])
         rect.moveTop(self.ys[self.index])
-        # The shadow under the lifted view: a few soft steps of black.
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(0, 0, 0, round(22 * self.lift)))
         for step in range(1, 7):
@@ -527,9 +505,6 @@ class ReorderDrag(QWidget):
         painter.drawRect(rect.adjusted(1, 1, -1, -1))
 
 
-# ---------------------------------------------------------------------------
-# The second mockup (2026-10-09): rows that rise in, a selection that glides,
-# a ripple under the pointer, a tab pill that slides, a page that slides.
 
 def out_cubic(t: float) -> float:
     """QEasingCurve.OutCubic, for progress computed rather than animated."""
@@ -642,7 +617,7 @@ class SelectionGlide(QWidget):
             self._land()
             return
         if self._animation.state() == QVariantAnimation.Running:
-            start = self._current_rect()  # retarget mid-flight from where it is
+            start = self._current_rect()
         self._from = start
         self._row = current.row()
         self.setGeometry(self.view.viewport().rect())
@@ -661,8 +636,6 @@ class SelectionGlide(QWidget):
         self.view.viewport().update()
 
     def _current_rect(self) -> QRectF:
-        # The end is read live: the list scrolls under a flight to keep the
-        # new row in view, and the rim has to land where the row is now.
         end = QRectF(self.view.visualRect(self.view.model().index(self._row, 0)))
         t = self._progress
         a, b = self._from, end
@@ -737,7 +710,6 @@ class _RippleOverlay(QWidget):
         clip = QPainterPath()
         clip.addRoundedRect(rect, 5, 5)
         painter.setClipPath(clip)
-        # Far enough to reach the farthest corner from where it started.
         reach = max(math.hypot(ripple.origin.x() - x, ripple.origin.y() - y)
                     for x in (rect.left(), rect.right()) for y in (rect.top(), rect.bottom()))
         painter.setPen(Qt.NoPen)
@@ -776,7 +748,6 @@ class SegmentGlide(QWidget):
         if event.type() in (QEvent.Resize, QEvent.Show, QEvent.LayoutRequest):
             self.setGeometry(watched.rect())
             self.lower()
-            # Wherever the layout put the checked button now, with no flight.
             checked = next((button for button in self.buttons if button.isChecked()), None)
             if checked is not None and self._animation.state() != QVariantAnimation.Running:
                 self._from = self._to = QRectF(checked.geometry())
@@ -815,13 +786,10 @@ class SegmentGlide(QWidget):
         clip = QPainterPath()
         clip.addRoundedRect(rect, 4, 4)
         painter.setClipPath(clip)
-        # SEGMENT_STYLE's checked button: the focus fill with a white foot.
         painter.fillRect(rect, theme.color(FOCUS))
         painter.fillRect(QRectF(rect.left(), rect.bottom() - 2, rect.width(), 2), QColor("#ffffff"))
 
 
-# The checked button's own fill and foot handed to SegmentGlide. The border
-# stays 2px so the label does not move by a pixel when it is checked.
 SEGMENT_GLIDE_STYLE = (
     "QFrame#segment QPushButton:checked { background: transparent; border-bottom: 2px solid transparent; }"
 )
@@ -880,7 +848,6 @@ class PageSlide(QWidget):
         enter = out_cubic((now - self.ENTER_DELAY_MS) / self.ENTER_MS)
         if self._old is not None and leave < 1.0:
             painter.setOpacity(1.0 - leave)
-            # Ease-in on the way out: it is leaving, so it accelerates.
             painter.drawPixmap(QPointF(-self._direction * self.LEAVE_PX * leave * leave, 0), self._old)
         if self._new is not None and enter > 0.0:
             painter.setOpacity(enter)
@@ -893,7 +860,6 @@ class PlayPauseGlyph(QWidget):
     corner has a partner to move to."""
 
     DURATION_MS = 220
-    # In a 24-unit box: the triangle's two halves, and the two bars.
     PLAY = (((7, 4), (13, 8), (13, 16), (7, 20)), ((13, 8), (19, 12), (19, 12), (13, 16)))
     PAUSE = (((6, 4), (10, 4), (10, 20), (6, 20)), ((14, 4), (18, 4), (18, 20), (14, 20)))
 
@@ -903,7 +869,7 @@ class PlayPauseGlyph(QWidget):
         self.ink, self.hover_ink = ink, hover_ink
         self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WA_NoSystemBackground, True)
-        self.progress = 0.0  # 0 play, 1 pause
+        self.progress = 0.0
         self._animation = QVariantAnimation(self)
         self._animation.setDuration(self.DURATION_MS)
         self._animation.setEasingCurve(QEasingCurve.OutCubic)
@@ -939,9 +905,6 @@ class PlayPauseGlyph(QWidget):
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
-        # As tall as the neighbouring buttons' typed glyphs: the shapes span
-        # 16 of the 24 units, sized to the font's cap height rather than to
-        # half the button, which drew it smaller than "◀◀" beside it.
         side = self.button.fontMetrics().capHeight() * 1.25 * 24 / 16
         painter.translate((self.width() - side) / 2, (self.height() - side) / 2)
         painter.scale(side / 24.0, side / 24.0)
@@ -982,7 +945,6 @@ class ScanShimmer(QWidget):
         width = self.width() - 26
         for row in range(self.ROWS):
             top = 10 + row * 46
-            # Two bars a row, title over subtitle, at lengths that read as text.
             for offset, height, share in ((0, 10, 0.55 + 0.3 * ((row * 37) % 10) / 10), (18, 8, 0.35)):
                 rect = QRectF(13, top + offset, width * share, height)
                 gradient = QLinearGradient(QPointF(-width + 2 * width * sweep, 0), QPointF(2 * width * sweep, 0))

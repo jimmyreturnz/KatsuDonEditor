@@ -130,16 +130,12 @@ class SVLabelPositionTests(unittest.TestCase):
         view.resize(400, 200)
         top, bottom = view._graph_top(), view._graph_bottom()
         graph_y = view._sv_to_y(1.75, top, bottom)
-        # The graph line for a non-1x point must not sit at the bottom
-        # (where it used to be drawn); it belongs near the graph itself.
         self.assertLess(abs(graph_y - view._sv_to_y(1.75, top, bottom)), 1.0)
         self.assertNotAlmostEqual(graph_y, view.height() - 6, delta=5)
 
 
 class FancyArrangerRowTests(WindowTestCase):
     def test_kiai_bar_and_time_share_the_same_row_as_editor_strip_does(self):
-        # self.fancy_timing_bar must not be in its own standalone row widget
-        # separate from self.timeline_time; both live in timeline_row now.
         time_area = self.window.timeline_time.parentWidget()
         bar_parent = self.window.fancy_timing_bar.parentWidget()
         self.assertIs(time_area.parentWidget(), bar_parent)
@@ -173,7 +169,7 @@ class GhostPreviewTests(unittest.TestCase):
         for tool in ("select", "don", "kat", "slider", "spinner"):
             view.tool = tool
             view._hover_time = 5000.0
-            view.grab()  # must not raise
+            view.grab()
 
     def test_live_placement_ghost_paints_without_raising(self):
         view = self._view_with_document()
@@ -213,9 +209,6 @@ class SpinnerVisibilityTests(unittest.TestCase):
         view.resize(500, 200)
         view.load_document(document)
         view.window_ms = 2000.0
-        # Spinner spans 1000-9000ms; the view is centered at 8500ms, so its
-        # start (1000ms) is well outside [7500, 9500] but its end (9000ms)
-        # is still on screen.
         view.current_time = 8500.0
 
         start_time = view.current_time - view.window_ms / 2
@@ -224,7 +217,7 @@ class SpinnerVisibilityTests(unittest.TestCase):
         after_last_visible = bisect_right(view.note_times, end_time)
         self.assertIn(spinner, view.notes[first_visible:after_last_visible])
 
-        view.grab()  # must not raise
+        view.grab()
 
 
 class SliderSpinnerDragPlacementTests(WindowTestCase):
@@ -256,10 +249,6 @@ class SliderSpinnerDragPlacementTests(WindowTestCase):
         view = self._chart_view()
         view.resize(800, 200)
         view.window_ms = 4000.0
-        # Deliberately an empty millisecond: placing on top of an existing
-        # note now *replaces* it (one object per ms), so a time that already
-        # has a note would leave the count unchanged and say nothing about
-        # whether the plain click placed anything.
         view.current_time = 20000.0
         view.tool = "slider"
         before = len(self.state.document.hit_objects)
@@ -472,9 +461,6 @@ class TimingBarStutterFixTests(WindowTestCase):
     def test_placing_a_note_does_not_reload_the_timing_bars(self):
         view = self._chart_view()
         calls = []
-        # Spied on `apply_document_data`, not `load_document`: the three bars
-        # are now handed data derived once per edit instead of each deriving
-        # it, so this is the entry point every reload goes through.
         original = gui.TimingOverviewBar.apply_document_data
         def spy(self, *args, **kwargs):
             calls.append(self)

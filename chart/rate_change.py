@@ -31,15 +31,9 @@ from chart.time_axis import osu_round
 from osu_io import metadata
 from osu_io.writer import write_osu
 
-# Any rate with a BPM above zero, up to 1000 BPM on the chart's main line
-# (owner, 2026-10-23): a 727 BPM song mapped in 1/2 plays at ~360, so the
-# ceiling is a BPM, not a rate.
 MIN_RATE = 0.01
 MAX_BPM = 1000.0
-# Every rate is rounded to this when it is chosen, so it can key its audio
-# file exactly: 320/269 has no end, and 4 places is 0.03 BPM at 269.
 RATE_DECIMALS = 4
-# Today's name, the default of the user's own template (owner, 2026-10-23).
 DEFAULT_NAME_TEMPLATE = "{name} {rate}x ({bpm}bpm)"
 
 
@@ -59,15 +53,12 @@ def time_map(times, rate: float) -> dict[float, int]:
     for time in sorted(set(times)):
         new = osu_round(time / rate)
         if previous is not None and new <= previous:
-            # Off nearest by at most 1, and never before the previous time.
             new = previous + 1 if new == previous else previous
         mapped[time] = previous = new
     return mapped
 
 
 def _scaled_field(value: str, scale) -> str:
-    # Parsed, not pre-checked: isdigit() passes "²" and "--5", which int()
-    # rejects. A value that is not a whole number (a hand-edited file) stays.
     try:
         return str(scale(int(value)))
     except ValueError:
@@ -139,7 +130,7 @@ def scaled_document(document, rate: float, od: float | None = None, hp: float | 
         if end is not None:
             if note.extras:
                 note.extras = (_end_field(note.extras[0], mapped[end]), *note.extras[1:])
-            else:  # a mania hold keeps its end in the hit sample
+            else:
                 note.hit_sample = _end_field(note.hit_sample, mapped[end])
         notes.append(note)
     points = []
@@ -177,8 +168,6 @@ def version_name(document, rate: float, template: str = DEFAULT_NAME_TEMPLATE) -
     than str.format, so a stray brace typed into the box is just a brace."""
     version = metadata.read_keys(document.lines, "Metadata").get("Version", document.version)
     bpm = 60000.0 / chart_beat_length(document) * rate
-    # Pitch is not in the name (owner, 2026-10-23); the audio file keeps it,
-    # so both versions of one rate can sit in the folder and be reused.
     return (template.replace("{name}", version).replace("{rate}", rate_text(rate))
             .replace("{bpm}", f"{bpm:.0f}").strip())
 
@@ -200,8 +189,6 @@ def write(document, rate: float, pitch: bool, audio_file: str,
     ending = document.line_ending
     lines = metadata.with_keys(scaled.lines, "General", {"AudioFilename": f" {audio_file}"}, ending)
     lines = metadata.with_keys(lines, "Metadata", {"BeatmapID": "0"}, ending)
-    # From the source, not the scaled lines: a file with no ApproachRate
-    # takes its OD as AR, and that is the OD it had, not the one typed here.
     original = document.lines
     version = version or version_name(document, rate)
     return write_osu(replace(scaled, lines=lines), destination(document, rate, version), version,

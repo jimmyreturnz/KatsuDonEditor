@@ -30,12 +30,9 @@ hop_in = HOP_OUT * RATE
 started = time.perf_counter()
 read, write, grains, offsets = SEARCH, 0, 0, []
 while write + FRAME < len(out):
-    # WSOLA: slide the read head within +/-SEARCH to find the offset whose
-    # overlap best matches what was just written, then overlap-add there. The
-    # search is the whole cost, which is why it is the thing being measured.
     target = out[write:write + SEARCH]
     best, best_score = 0, -1e30
-    for lag in range(-SEARCH, SEARCH, 4):  # coarse: every 4th lag
+    for lag in range(-SEARCH, SEARCH, 4):
         start = read + lag
         score = sum(map(mul, target, source[start:start + SEARCH]))
         if score > best_score:
@@ -53,8 +50,6 @@ elapsed = time.perf_counter() - started
 print(f"rate={RATE}  produced {SECONDS:.1f}s of audio (mono) in {elapsed:.2f}s")
 print(f"grains={grains}  realtime factor={elapsed / SECONDS:.2f}x  "
       f"(stereo would be ~{elapsed / SECONDS * 2:.2f}x)")
-# Guards the number above: a search that silently degenerated, or an output
-# left mostly silent, would look fast for the wrong reason.
 print(f"peak={max(map(abs, out)):.3f}  distinct splice offsets chosen={len(set(offsets))}"
       f"  of {128} searched")
 print("verdict:", "keeps up" if elapsed / SECONDS * 2 < 1.0 else "too slow on one core")

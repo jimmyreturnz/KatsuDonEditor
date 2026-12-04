@@ -305,7 +305,6 @@ class UiSoundTests(unittest.TestCase):
         found = sound_paths(folder, UI_SOUNDS)
         self.assertEqual(set(found), {"select_expand"})
         self.assertEqual(found["select_expand"].name, "Select-Expand.ogg")
-        # And it is not mistaken for a hitsound.
         self.assertEqual(sound_paths(folder), {})
 
 

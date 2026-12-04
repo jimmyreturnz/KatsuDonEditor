@@ -26,8 +26,6 @@ from audio import audio_engine
 seconds = float(sys.argv[1]) if len(sys.argv) > 1 else 131.0
 frames = int(seconds * audio_engine.SAMPLE_RATE)
 rng = random.Random(1)
-# Full int16 range, extremes included: -32768 + -32768 is where a floor
-# division and a shift could disagree if either were done wrong.
 source = array.array("h", (rng.randint(-32768, 32767) for _ in range(frames * 2)))
 source[0], source[1] = -32768, -32768
 source[2], source[3] = 32767, 32767
@@ -43,7 +41,6 @@ def old(block: array.array) -> array.array:
 
 new = audio_engine.downmix_to_mono
 
-# The decoder hands buffers over in pieces; time it the way it is called.
 BUFFER = 4096 * 2
 pieces = [source[i:i + BUFFER] for i in range(0, len(source), BUFFER)]
 

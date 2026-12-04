@@ -54,7 +54,6 @@ class _Axis(TimeAxisMixin):
 
 class SnapMsTests(unittest.TestCase):
     def setUp(self) -> None:
-        # 185 BPM: a 1/4 snap is 81.081081...ms, never a whole millisecond.
         self.points = [TimingPoint.uninherited_at(0, 185.0)]
 
     def test_it_rounds_to_a_whole_millisecond(self) -> None:
@@ -69,9 +68,6 @@ class SnapMsTests(unittest.TestCase):
 
     def test_ctrl_bypasses_the_grid_and_just_rounds(self) -> None:
         axis = _Axis(self.points, snap_divisor=4)
-        # Off the grid on purpose: nearest 1/4 division (162.162...) is not
-        # what a plain round(200.7) gives (201), so the two branches disagree
-        # and the test actually distinguishes them.
         grid_result = axis.snap_ms(200.7)
         self.assertEqual(grid_result, round(snap_time(self.points, 200.7, 4)))
         with patch.object(time_axis.QApplication, "keyboardModifiers", return_value=Qt.ControlModifier):
@@ -85,17 +81,13 @@ class WheelSeekTests(unittest.TestCase):
         points = [TimingPoint.uninherited_at(0, 185.0)]
         result = wheel_seek_time(points, 100.0, 1, 4)
         self.assertEqual(result, round(result))
-        # 60000/185/4 = 81.081081...ms per 1/4 division; one snap step past
-        # the nearest gridline to 100.0 lands at 162.162162...ms, rounded.
         self.assertEqual(result, 162.0)
 
     def test_a_notch_stops_on_an_off_grid_red_line_both_ways(self) -> None:
         points = [TimingPoint.uninherited_at(0, 120.0), TimingPoint.uninherited_at(1237, 120.0)]
-        # 1/4 at 120 BPM is 125ms: the old grid runs 1000, 1125, 1250...
         self.assertEqual(wheel_seek_time(points, 1125.0, 1, 4), 1237.0)
         self.assertEqual(wheel_seek_time(points, 1237.0, 1, 4), 1362.0)
         self.assertEqual(wheel_seek_time(points, 1362.0, -1, 4), 1237.0)
-        # Back off the line lands on the *previous* section's grid.
         self.assertEqual(wheel_seek_time(points, 1237.0, -1, 4), 1125.0)
 
 
@@ -138,9 +130,6 @@ class SnapDirectionTests(unittest.TestCase):
         for note in document.hit_objects:
             if not note.is_circle:
                 continue
-            # The divisor the mapper used is not in the file, so take whichever
-            # one puts the note closest to a gridline -- an unsnapped note has
-            # no answer here and is skipped rather than counted as a failure.
             best = min(
                 (time_axis.snap_time(points, note.time, d) for d in divisors),
                 key=lambda exact: abs(note.time - exact),
@@ -212,8 +201,8 @@ class GridTickTests(unittest.TestCase):
         view = gui.TimelineGameplay()
         view.resize(1200, 180)
         view.timing_points = [
-            TimingPoint.uninherited_at(0, 120.0),     # 500ms beat
-            TimingPoint.uninherited_at(1237, 120.0),  # same BPM, off every 1/4 snap
+            TimingPoint.uninherited_at(0, 120.0),
+            TimingPoint.uninherited_at(1237, 120.0),
         ]
         view._timing_times = [point.time for point in view.timing_points]
         view.snap_divisor = 1
@@ -224,7 +213,6 @@ class GridTickTests(unittest.TestCase):
             self.assertTrue(drawn, f"no ticks after the red line at {centre}")
             self.assertEqual([t for t in drawn if (t - 1237) % 500], [], f"at {centre}")
             if centre - 1000 < 1237:
-                # The line's own downbeat, which the restart once stepped over.
                 self.assertEqual(drawn[0], 1237, f"at {centre}")
 
     def test_the_grid_reaches_back_before_the_first_red_line(self):
@@ -431,7 +419,6 @@ class TimingBarMarkerColourTests(unittest.TestCase):
             bar.close()
 
     def test_red_and_green_in_one_column_become_yellow(self):
-        # 1000ms apart on a 100s bar at 100px wide: the same pixel.
         self.assertEqual(self._kinds([(1000, "red"), (1400, "green")]), {1: "yellow"})
 
     def test_a_column_of_one_kind_keeps_its_colour(self):
@@ -483,10 +470,8 @@ class TimingBarScrubTests(unittest.TestCase):
         target = self.bar.mapToGlobal(QPointF(300.0, 14.0))
         self.view.mousePressEvent(self._press(Qt.RightButton, QPointF(-50.0, 90.0), target))
 
-        # Halfway along a 100s bar.
         self.assertAlmostEqual(self.view.current_time, 50000.0, delta=200.0)
         self.assertTrue(self.seeks, "the playhead was not moved")
-        # ...and the selection is still live, anchored where it started.
         self.assertEqual(self.view.drag_anchor_time, anchor)
         self.assertTrue(self.view._bar_scrubbing)
 
@@ -524,20 +509,12 @@ class ToastTests(unittest.TestCase):
         self.window.show_toast("Nothing to do.")
         self.assertTrue(self.window._toast.isVisible())
         self.assertEqual(self.window._toast.text(), "Nothing to do.")
-        # Click-through: a refusal must never eat the click that follows it.
         self.assertTrue(self.window._toast.testAttribute(Qt.WA_TransparentForMouseEvents))
         self.assertTrue(self.window._toast_hide_timer.isActive())
 
-        # Simulate the 3-second hold elapsing without waiting on it for real.
         self.window._start_toast_fade()
         self.assertTrue(self.window._toast.isVisible())
 
-        # ...and let the fade finish. Driven to its end rather than waited on
-        # with qWait: a wall-clock wait is only long enough while nothing else
-        # is competing for the event loop, and this test failed exactly when it
-        # ran after one that leaves a 120Hz frame timer behind. What is being
-        # asserted is that finishing hides the label, not how fast Qt gets
-        # there.
         fade = self.window._toast_fade
         fade.setCurrentTime(fade.duration())
         QApplication.processEvents()
@@ -547,7 +524,6 @@ class ToastTests(unittest.TestCase):
         self.window.show_toast("First")
         self.window._start_toast_fade()
         self.window.show_toast("Second")
-        # Restarted, not stacked: one label, fully opaque again, new text.
         self.assertEqual(self.window._toast.text(), "Second")
         self.assertEqual(self.window._toast_opacity.opacity(), 1.0)
         self.assertTrue(self.window._toast.isVisible())
@@ -568,15 +544,6 @@ class GimmickToolRowWidthTests(unittest.TestCase):
     def test_the_widest_row_stays_under_a_sane_bound(self) -> None:
         row = self.window.gimmick_tool_rows["fake_slider"]
         width = row.sizeHint().width()
-        # Not a tight pixel count -- the widest label ("Multiple Fake Slider")
-        # is shared across all six layers' buttons by design (see
-        # _gimmick_row_buttons), so shrinking the font only shrinks that
-        # shared width, it cannot make ten equalized buttons narrower than
-        # ten times the widest one. 3200px is loose enough to survive a
-        # translation change but tight enough to catch the padding/font-size
-        # override being lost and the row falling back to the app-wide
-        # 8px/16px button padding (measured ~3474px unshrunk vs. ~2798px
-        # with it applied).
         self.assertLess(width, 3200)
 
 
@@ -591,10 +558,6 @@ class SelectToolTailResizeTests(unittest.TestCase):
         view.current_time = 5000.0
         view.window_ms = 20000.0
         view.tool = "select"
-        # A spinner rather than a slider: its end time is a plain field
-        # (see HitObject.end_time), so the test doesn't also have to pin down
-        # duration_for_slider_length's SV/BPM arithmetic to know where the
-        # tail lands.
         note = HitObject(x=256, y=192, time=1000, type=TYPE_SPINNER, hit_sound=0, extras=("5000",))
         view.notes = [note]
         view.note_times = [note.time]
@@ -617,9 +580,6 @@ class SelectToolTailResizeTests(unittest.TestCase):
         head_x = view.x_for_time(1000.0)
         view.mousePressEvent(self._press(head_x))
         self.assertIsNone(view._resizing_note)
-        # Falls through to the existing select behaviour instead -- a
-        # rubber-band drag starts (move_enabled is off by default, so this is
-        # not a move either).
         self.assertIsNotNone(view.drag_anchor_time)
 
 
@@ -675,9 +635,6 @@ class ShiftPreviewRepaintTests(unittest.TestCase):
     def setUp(self) -> None:
         self.window = gui.MainWindow()
         self.window.show()
-        # self.timeline (Fancy Arranger) rather than an Editor-page view: it
-        # exists unconditionally at construction, where an Editor chart view
-        # only exists once a difficulty is loaded.
         self.window.page_stack.setCurrentIndex(gui.PAGE_FANCY)
 
     def tearDown(self) -> None:

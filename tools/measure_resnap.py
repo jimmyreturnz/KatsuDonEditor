@@ -22,8 +22,8 @@ from pathlib import Path
 
 sys.path.insert(0, __file__.rsplit("tools", 1)[0])
 
-from chart.time_axis import resnap_time  # noqa: E402
-from osu_io.parser import parse_osu  # noqa: E402
+from chart.time_axis import resnap_time
+from osu_io.parser import parse_osu
 
 
 def moves(points, notes):
@@ -42,7 +42,6 @@ def main() -> None:
         reds = [p for p in points if p.uninherited]
         beats = Counter(round(p.beat_length, 3) for p in reds)
         main_beat = beats.most_common(1)[0][0]
-        # Anything far faster than the main beat is a gimmick line, not timing.
         clean = [p for p in points if p.beat_length >= main_beat / 8]
         notes = [n for n in document.hit_objects]
         file_moves, clean_moves = moves(points, notes), moves(clean, notes)

@@ -43,8 +43,6 @@ class _Window(unittest.TestCase):
         directory = Path(self._temp.name)
         (directory / "audio.mp3").write_bytes(b"\x00")
         self.path = write_fixture(directory, "full_v14")
-        # Test settings are seeded from the real ones, and a real session
-        # leaves its mods there -- start from none, whatever was last played.
         from app import settings
         settings.SettingsManager().set_value("playback/mods", "")
         settings.SettingsManager().set_value("playback/custom_rate", "")
@@ -103,14 +101,14 @@ class ModToggleTests(_Window):
         library.preview_player = gui.QMediaPlayer(self.window)
         preview = library.preview_player
         library.preview_fade = gui.QVariantAnimation(self.window)
-        preview.setPlaybackRate(1.5)  # left over from some earlier state
+        preview.setPlaybackRate(1.5)
         for mod in ("NC", "DC", "DT", "HT"):
             self.window._toggle_mod(mod)
-            library._resume_ms = 0  # as continue_song hands the editor's song back
+            library._resume_ms = 0
             library._play_preview()
             self.assertEqual(preview.playbackRate(), 1.0, mod)
         library.preview_fade.stop()
-        library.preview_player = None  # no fade was made; closeEvent would reach for it
+        library.preview_player = None
 
     def test_a_speed_button_replaces_the_rate_mod(self):
         self.window._toggle_mod("HD")
@@ -156,7 +154,6 @@ class ModToggleTests(_Window):
         flashlight = self.window._mod_buttons[0]["FL"].styleSheet()
         self.assertIn("#85858f", flashlight)
         self.assertIn("QPushButton:hover { background: #2c2c30", flashlight)
-        # A lit EZ fills with a green white text can be read on.
         self.assertIn("QPushButton:checked { background: #4a8413",
                       self.window._mod_buttons[0]["EZ"].styleSheet())
 
@@ -232,7 +229,7 @@ class ModToggleTests(_Window):
 class PreviewModTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
-        self.document = parse_osu(write_fixture(Path(self._temp.name), "full_v14"))  # SM 1.4
+        self.document = parse_osu(write_fixture(Path(self._temp.name), "full_v14"))
         self.view = gui.GameplayViewerView()
         self.view.resize(1882, 170)
         self.view.load_document(self.document)

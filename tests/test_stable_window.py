@@ -22,15 +22,9 @@ class StableWindowTests(unittest.TestCase):
         self.assertEqual(net_int(2.7), 2)
 
     def test_a_search_landing_on_it_loses_every_circle_before_it(self):
-        # Probe t - 1000 against ends [0, 100, 200, MIN, 400, 500, 600]:
-        # mid 3 is the NaN slider, below any probe, so lo = 4 and the window
-        # starts past it -- for circles 0, 1 and 2 alike. "The circle before"
-        # would have been 2 alone.
         self.assertEqual(unhittable_circles(_chart(3), 1000), {0, 1, 2})
 
     def test_a_search_never_landing_on_it_loses_nothing(self):
-        # Last in the list: every probe settles at 0 before reaching mid 6.
-        # "The circle before" would have dropped circle 5, which stable plays.
         self.assertEqual(unhittable_circles(_chart(6), 1000), set())
 
     def test_no_nan_slider_loses_nothing(self):

@@ -86,8 +86,6 @@ class ClickToSeekTests(unittest.TestCase):
         timeline.resize(800, 200)
         timeline.window_ms = 2000.0
         timeline.current_time = 5000.0
-        # Drawn centred like the Editor's since 2026-10-08, but still the
-        # arranger's surface, not an Editor view.
         self.assertFalse(timeline.editor_view)
 
         seeks: list[int] = []
@@ -113,12 +111,9 @@ class ClickToSeekTests(unittest.TestCase):
                 _click(bar, 200.0)
                 self.assertEqual(len(seeks), 1, "press and release are one click")
 
-                # A second click on the same pixel is a real request: playback
-                # has moved on since, so it must not be swallowed as a repeat.
                 _click(bar, 200.0)
                 self.assertEqual(len(seeks), 2)
 
-                # A drag that actually moves still seeks per new millisecond.
                 bar.mousePressEvent(QMouseEvent(
                     QMouseEvent.Type.MouseButtonPress, QPointF(100.0, 10.0),
                     Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton,
@@ -146,7 +141,7 @@ class SliderSpinnerRenderingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
             (directory / "audio.mp3").write_bytes(b"\x00")
-            path = write_fixture(directory, "full_v14")  # includes a fake slider
+            path = write_fixture(directory, "full_v14")
 
             from osu_io.parser import parse_osu
             document = parse_osu(path)
@@ -155,7 +150,7 @@ class SliderSpinnerRenderingTests(unittest.TestCase):
         view.set_symmetric(True)
         view.resize(400, 200)
         view.load_document(document)
-        view.grab()  # forces a paintEvent; must not raise
+        view.grab()
 
 
 class FancyArrangerPageTests(unittest.TestCase):
@@ -228,7 +223,6 @@ class FancyArrangerPageTests(unittest.TestCase):
         ]
         widths = {button.width() for button in buttons}
         self.assertEqual(len(widths), 1, f"tool buttons differ in width: {widths}")
-        # Wide enough for the longest label, not clipped to the shortest.
         self.assertGreaterEqual(
             widths.pop(), max(button.sizeHint().width() for button in buttons)
         )
@@ -300,8 +294,6 @@ class FancyArrangerPageTests(unittest.TestCase):
     def test_all_three_playback_rows_are_sized(self):
         """The gimmick page's row was left out of showEvent and kept its
         build-time hint -- unpadded, and five pixels short of "100%"."""
-        # The Editor and Gimmick pages' speeds sit in the status bar, apart
-        # from Play, so they are a row of their own there.
         rows = (
             self.window.editor_playback_speed_buttons,
             [self.window.timeline_play_button, *self.window.playback_speed_buttons],
@@ -338,7 +330,6 @@ class FancyArrangerPageTests(unittest.TestCase):
         spins = [controls[0].spin, controls[1].spin, controls[2].value_box]
         for spin in spins:
             self.assertNotEqual(spin.buttonSymbols(), gui.QAbstractSpinBox.NoButtons)
-            # The value fits: the box's text area is not eaten by its arrows.
             self.assertGreaterEqual(
                 spin.lineEdit().width(), spin.fontMetrics().horizontalAdvance(spin.text()),
             )
@@ -394,8 +385,6 @@ class _Mapset(unittest.TestCase):
         self.second.write_bytes(source.replace(b"Version:Oni", b"Version:Muzukashii"))
         self.third = directory / "third.osu"
         self.third.write_bytes(source.replace(b"Version:Oni", b"Version:Futsuu"))
-        # Same folder, same audio, not taiko: the file "all difficulties" must
-        # not offer, because its hit objects are not taiko notes.
         self.standard = directory / "standard.osu"
         self.standard.write_bytes(
             source.replace(b"Mode: 1", b"Mode: 0").replace(b"Version:Oni", b"Version:Insane"))
@@ -742,28 +731,25 @@ class DensityTests(unittest.TestCase):
     bar per 1% of the song (owner, 2026-10-08)."""
 
     def test_the_most_common_bpm_is_the_one_in_force_longest(self):
-        # aleph-0's shape: 250 most of the way, bursts of 400, a dip to 140.
         from osu_io.timing import TimingPoint
         points = [
             TimingPoint(0, 240.0), TimingPoint(30000, 150.0), TimingPoint(40000, 240.0),
             TimingPoint(90000, 60000 / 140), TimingPoint(100000, 240.0),
         ]
         self.assertEqual(common.most_common_beat_length(points, 150000), 240.0)
-        # A line after the last object counts for nothing.
         points.append(TimingPoint(200000, 150.0))
         self.assertEqual(common.most_common_beat_length(points, 150000), 240.0)
 
     def test_sixteen_notes_in_four_beats_is_a_full_bar(self):
-        beat = 250.0  # 240 BPM; 4 beats are 1000ms
-        duration = 100000.0  # so each 1% bar is exactly 1000ms
-        stream = [1000 * 10 + i * 62.5 for i in range(16)]  # 16 in bar 10
-        half = [1000 * 20 + i * 125.0 for i in range(8)]     # 8 in bar 20
+        beat = 250.0
+        duration = 100000.0
+        stream = [1000 * 10 + i * 62.5 for i in range(16)]
+        half = [1000 * 20 + i * 125.0 for i in range(8)]
         bars = chart_views.density_bars(sorted(stream + half), duration, beat)
         self.assertEqual(len(bars), chart_views.DENSITY_BARS)
         self.assertEqual(bars[10][2], 1.0)
         self.assertAlmostEqual(bars[20][2], 0.5)
         self.assertEqual(bars[30][2], 0.0)
-        # More than full is still full.
         burst = [1000 * 40 + i * 30.0 for i in range(30)]
         self.assertEqual(chart_views.density_bars(burst, duration, beat)[40][2], 1.0)
 

@@ -27,8 +27,8 @@ from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import QApplication
 
 app = QApplication.instance() or QApplication([])
-from ui import gui, theme  # noqa: E402
-from ui.settings_dialog import SettingsDialog  # noqa: E402
+from ui import gui, theme
+from ui.settings_dialog import SettingsDialog
 
 app.setOrganizationName(gui.ORGANIZATION_NAME)
 app.setApplicationName(gui.APPLICATION_NAME)
@@ -38,9 +38,6 @@ def settle() -> None:
     """Run the event loop until the paints the action queued are done."""
     for _ in range(5):
         app.processEvents()
-    # processEvents() never runs deleteLater: without this every closed
-    # Settings dialog lived on, and each theme switch restyled all of them
-    # (1.4s where the real switch is 0.5s).
     app.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
@@ -50,7 +47,6 @@ def open_map(window, path: Path) -> None:
 
 
 def open_settings(window) -> None:
-    # open_settings() is modal; this is what it builds and shows before exec.
     dialog = SettingsDialog(window.settings, window.shortcuts, window)
     dialog.setAttribute(Qt.WA_DontShowOnScreen, True)
     dialog.show()
@@ -99,8 +95,6 @@ def main() -> None:
             app.processEvents()
             time.sleep(0.002)
         settle()
-        # The song select picks a song once the list has rows; its
-        # difficulties are what an "Edit This Difficulty" would open.
         shown = getattr(window._library, "_shown_difficulties", {})
         path = Path(next(iter(shown))) if shown else None
         if path is None:

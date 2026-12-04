@@ -27,8 +27,6 @@ from osu_io.timing import (
     validate_timing_points,
 )
 
-# Sections the model owns and regenerates. Order matters only for readability;
-# the splice runs in descending index so earlier spans stay valid.
 GENERATED_SECTIONS = ("TimingPoints", "HitObjects")
 
 
@@ -123,16 +121,12 @@ def _splice_sections(lines, document, ending):
         body = _generate_section(name, document, ending)
         if name in spans:
             start, stop = spans[name][0] + 1, spans[name][1]
-            # A section span runs to the next header, so it swallows the blank
-            # line that separates the two. Leave those trailing blanks alone,
-            # otherwise every rewrite quietly reflows the file.
             while stop > start and not lines[stop - 1].strip():
                 stop -= 1
             targets.append((start, stop, body))
         elif body:
             at = _insert_position(lines, spans, name)
             targets.append((at, at, [f"[{name}]{ending}"] + body + [ending]))
-    # Descending start index keeps earlier spans valid while later ones change.
     for start, stop, body in sorted(targets, key=lambda item: item[0], reverse=True):
         lines[start:stop] = body
     return lines
@@ -164,7 +158,6 @@ def _validate_output(parsed, document, new_version, original_spans):
     if parsed.version != str(new_version):
         raise OsuWriteValidationError("Output difficulty name does not match the requested version")
 
-    # The passthrough guarantee: no section may disappear.
     missing = set(original_spans) - set(parsed.section_spans)
     if missing:
         raise OsuWriteValidationError(f"Output lost sections: {sorted(missing)}")
@@ -175,8 +168,6 @@ def _encode(lines, encoding):
     try:
         return payload.encode(encoding)
     except UnicodeEncodeError:
-        # A cp1252 document that has gained generated non-Latin text, e.g. a
-        # Japanese filename in a hit sample. osu! reads UTF-8 unconditionally.
         return payload.encode("utf-8")
 
 
@@ -231,8 +222,6 @@ def write_osu(document, destination, new_version, *, allow_overwrite_source=Fals
             with os.fdopen(fd, "wb") as handle:
                 handle.write(payload); handle.flush(); os.fsync(handle.fileno())
             _validate_output(parse_osu(temporary), document, new_version, original_spans)
-            # Only back up once the replacement is known good, so a validation
-            # failure cannot leave a stale .bak behind.
             if create_backup:
                 shutil.copy2(source, source.with_suffix(source.suffix + ".bak"))
             os.replace(temporary, source)

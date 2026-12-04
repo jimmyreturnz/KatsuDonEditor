@@ -26,14 +26,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import tests  # noqa: F401,E402  -- private settings, before any window exists
+import tests
 
-from PySide6.QtCore import QStandardPaths  # noqa: E402
-from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import QStandardPaths
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
 
-from ui import gui  # noqa: E402
-from app.settings import APPLICATION_NAME, ORGANIZATION_NAME  # noqa: E402
+from ui import gui
+from app.settings import APPLICATION_NAME, ORGANIZATION_NAME
 
 def option(name: str, default: float) -> float:
     return float(sys.argv[sys.argv.index(name) + 1]) if name in sys.argv else default
@@ -53,8 +53,6 @@ app = QApplication.instance() or QApplication([])
 app.setOrganizationName(ORGANIZATION_NAME)
 app.setApplicationName(APPLICATION_NAME)
 
-# The real song index and gimmick index, copied, so a warm scan and the map's
-# pairing are there and nothing writes back.
 scratch = Path(tempfile.mkdtemp(prefix="taiko-readme-"))
 real_root = Path(QStandardPaths.writableLocation(QStandardPaths.AppDataLocation))
 copies = {}
@@ -107,15 +105,10 @@ def shoot(widget, name: str) -> None:
     print(f"{path.name}: {path.stat().st_size // 1024} KB", flush=True)
 
 
-# The built-in note art, not whatever skin the user plays with: the README
-# shows the app, and a personal skin is theirs. Private copy, so theirs stays.
-from app import settings as _settings  # noqa: E402
+from app import settings as _settings
 _settings.SettingsManager().set_value("appearance/skin", "")
-# And the defaults for what the screenshots are of, whatever the copy holds.
 _settings.SettingsManager().set_value("appearance/view_opacity", 100)
-# The default theme unless --theme names one (the README uses taiko): the test
-# settings pin the colours as written, which stopped being the default.
-from ui import theme  # noqa: E402
+from ui import theme
 theme.install(THEME or theme.DEFAULT)
 
 window = gui.MainWindow()
@@ -123,7 +116,6 @@ window.resize(1920, 1080)
 window.showMaximized()
 settle()
 
-# -- song select ---------------------------------------------------------------
 window._library.start()
 library = window._library
 for _ in range(20000):
@@ -148,10 +140,9 @@ def only_views(*views: tuple[str, Path]) -> None:
         window._add_editor_view(view_type, path)
 
 
-# -- editor: every difficulty of the song, easiest first ---------------------------
 window._load_map_path(MAP)
 window._show_page(gui.PAGE_EDITOR)
-settle(30, wait_ms=1500)  # the page's own chart and SV views open first
+settle(30, wait_ms=1500)
 difficulties = sorted(
     MAP.parent.glob("*.osu"),
     key=lambda path: len(window._ensure_state(path.resolve()).document.hit_objects),
@@ -161,12 +152,10 @@ window.seek_audio(AT_MS)
 settle(30, wait_ms=1500)
 shoot(window, "editor")
 
-# -- one difficulty: its chart, its SV and the gameplay preview ----------------------
 only_views(("chart", MAP), ("sv", MAP), ("gameplay", MAP))
 window.seek_audio(AT_MS)
 shoot(window, "gameplay-preview")
 
-# -- fancy arranger: a run of notes as a star --------------------------------------
 window._show_page(gui.PAGE_FANCY)
 state = window.state
 window.seek_audio(AT_MS - 2000)
@@ -177,12 +166,10 @@ chosen = {
 window._selection_changed(chosen)
 page = window.control_tabs.widget(0)
 page.combo.setCurrentIndex(page.combo.findData("star"))
-# The map's own CS 2 piles the star into a blob; 6 lets its points read.
 window.circle_size_control.value_box.setValue(6.0)
 settle(30, wait_ms=1200)
 shoot(window, "fancy-arranger")
 
-# -- gimmick editor ----------------------------------------------------------------
 window._load_map_path(GIMMICK_MAP)
 original_entry = gui.GimmickEntryDialog
 gui.GimmickEntryDialog = _UseCurrent
@@ -190,13 +177,11 @@ try:
     if window._enter_gimmick_page():
         window._show_page(gui.PAGE_GIMMICK)
         window.seek_audio(GIMMICK_AT_MS)
-        settle(30, wait_ms=1500)  # past the page switch's slide
+        settle(30, wait_ms=1500)
         shoot(window, "gimmick-editor")
 finally:
     gui.GimmickEntryDialog = original_entry
 
-# -- miscellaneous: one shot per tool ----------------------------------------------
-# The charting map again, two rates picked, and three difficulties in a pack.
 window._load_map_path(MAP)
 window._show_page(gui.PAGE_MISC)
 misc = window.misc_page
@@ -206,13 +191,12 @@ for rate in (1.2, 1.5):
 misc._sync_rate_pills()
 for path in (MAP, GIMMICK_MAP, *[p for p in sorted(MAP.parent.glob("*.osu")) if p.resolve() != MAP][:1]):
     misc.add_difficulty(path)
-window._toast.hide()  # "Added ... to the Mappack Creator"
+window._toast.hide()
 for key in ("rate", "mania", "mappack"):
     window.misc_page.sheet.jump_to(key)
     settle(20, wait_ms=600)
     shoot(window, f"misc-{key}")
 
-# -- dialogs -----------------------------------------------------------------------
 config = window._gimmick_config("barline")
 dialogs = {
     "config-barline": lambda: gui.GimmickConfigDialog(config, "barline", window._gimmick_config("fake_slider"), window),
@@ -235,6 +219,4 @@ for name, make in dialogs.items():
     dialog.close()
 
 shutil.rmtree(scratch, ignore_errors=True)
-# The audio engine's thread would hold the process open; nothing here needs a
-# clean shutdown.
 os._exit(0)

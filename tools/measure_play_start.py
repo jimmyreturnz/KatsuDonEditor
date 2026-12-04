@@ -18,11 +18,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtMultimedia import QMediaPlayer  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import Qt
+from PySide6.QtMultimedia import QMediaPlayer
+from PySide6.QtWidgets import QApplication
 
-from ui import gui  # noqa: E402
+from ui import gui
 
 
 def pump(app, seconds: float) -> None:
@@ -47,13 +47,11 @@ def main() -> None:
     window.resize(1920, 1080)
     window.show()
     window._load_map_path(path, refresh_difficulties=True)
-    pump(app, 1.5)  # decode
+    pump(app, 1.5)
     if "--editor" in sys.argv:
         window._show_page(gui.PAGE_EDITOR)
         pump(app, 0.3)
     if "--gameplay" in sys.argv:
-        # What song select opens since 2026-10-09: chart, SV and a gameplay
-        # viewer, the one view that draws the skinned playfield.
         window._add_editor_view("gameplay", window.state.source_path)
         pump(app, 0.5)
     notes = sorted(note.time for note in window.state.document.hit_objects)
@@ -67,7 +65,6 @@ def main() -> None:
         frames.append((time.perf_counter() * 1000.0, window.timeline.current_time))
 
     window._render_gameplay_frame = render_hook
-    # The frame timer holds a bound method; reconnect it to the hook.
     try:
         window.gameplay_render_timer.timeout.disconnect()
     except (RuntimeError, TypeError):

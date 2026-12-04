@@ -32,7 +32,7 @@ class SmoothScroller(QObject):
     viewport ever sees it, so those keep working inside a scroll area.
     """
 
-    WHEEL_ROWS = 3  # Windows' default lines per notch
+    WHEEL_ROWS = 3
 
     def __init__(self, view: QAbstractScrollArea) -> None:
         super().__init__(view)
@@ -63,8 +63,6 @@ class SmoothScroller(QObject):
         self.animation.start()
 
     def _base(self) -> int:
-        # From where a running glide is heading, so notches and rows passed
-        # mid-glide add up instead of restarting from wherever the bar is.
         return self.target if self.animation.state() == QPropertyAnimation.Running else self.bar.value()
 
     def follow_current(self, index) -> None:

@@ -16,12 +16,7 @@ from pathlib import Path
 from app.updater import application_folder
 
 DISPLAY_NAME = "KatsuDon Editor"
-# The entry the app wrote under its old name, removed so search does not
-# list it twice.
 LEGACY_DISPLAY_NAME = "Taiko Fancy Arranger"
-# Start search matches a shortcut's target exe name as well as the shortcut's
-# own, so "KatsuDonEditor" finds it there; Linux needs it as a keyword. The old
-# name stays a keyword for whoever still searches for it.
 KEYWORDS = "KatsuDonEditor;katsudon;TaikoFancyArranger;taiko;osu;"
 
 
@@ -65,8 +60,6 @@ def register(settings) -> None:
     try:
         folder = application_folder()
         if sys.platform == "win32":
-            # Frozen only: from source the target would be python.exe, and
-            # searching for the app would open a bare interpreter.
             if not getattr(sys, "frozen", False):
                 return
             path, target = windows_shortcut_path(), sys.executable
@@ -89,11 +82,6 @@ def register(settings) -> None:
                 f"$s.TargetPath={_ps_quote(target)};$s.WorkingDirectory={_ps_quote(str(folder))};"
                 f"$s.Description={_ps_quote(DISPLAY_NAME)};$s.Save()"
             )
-            # Not waited on: PowerShell takes a few hundred ms to start, and a
-            # failed write simply leaves no shortcut, so the next start retries.
-            # By absolute path: a bare "powershell" is searched for in the
-            # app's folder and the working directory first, where a planted
-            # powershell.exe would run instead.
             powershell = (Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
                           / "WindowsPowerShell" / "v1.0" / "powershell.exe")
             if not powershell.is_file():

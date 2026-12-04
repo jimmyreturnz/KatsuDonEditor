@@ -71,8 +71,6 @@ class ConvertToolTests(_Session, unittest.TestCase):
     def test_a_fake_slider_conversion_decorates_every_note_in_the_range(self):
         start, end, notes = self._range_of_notes(3)
         before = len(self.document.hit_objects)
-        # The fixture already carries a drumroll of its own, so this counts
-        # what the conversion added rather than what is in the map.
         existing = {n.uid for n in self.document.hit_objects}
 
         self.window._convert_notes_to_gimmick(
@@ -89,7 +87,6 @@ class ConvertToolTests(_Session, unittest.TestCase):
             sorted(round(n.time) for n in sliders),
             sorted(round(n.time) + offset for n in notes),
         )
-        # The chart's own notes are kept, not replaced: only sliders were added.
         self.assertEqual(len(self.document.hit_objects) - before, len(notes))
 
     def test_a_kat_converts_to_the_big_fake_slider(self):
@@ -156,7 +153,6 @@ class AntiBarlineToolTests(_Session, unittest.TestCase):
             (n for n in self.document.hit_objects if n.is_circle and not n.is_finisher),
             key=lambda n: n.time,
         )[:count]
-        # Note-to-note, no padding: the wall reaching past both is the point.
         return notes[0].time, notes[-1].time, notes
 
     def _convert(self, start, end):
@@ -204,8 +200,6 @@ class AntiBarlineToolTests(_Session, unittest.TestCase):
         wall = {round(p.time) for p in self.document.timing_points if p.uninherited} - before
         greens = {round(p.time) for p in self.document.timing_points if p.inherited}
         owned = self.window._sv_layer_times("sv_barline", self.document)
-        # The note squash/restore pair is in `wall` too and is deliberately
-        # bare -- those two carry omit-first-barline and draw no bar at all.
         notes = {round(n.time) for n in self.document.hit_objects}
         bars = {at for at in wall if at not in notes and at - 1 not in notes}
         self.assertTrue(bars)
@@ -279,7 +273,6 @@ class ConvertNotesDialogTests(_Session, unittest.TestCase):
         sections = dialog.sheet.sections
         self.assertFalse(sections[gui.ConvertNotesDialog.HIDDEN].isHidden())
         self.assertTrue(sections[gui.ConvertNotesDialog.STRUCTURE].isHidden())
-        # The combo stays the model: setting it moves the tiles too.
         dialog.mode_combo.setCurrentIndex(dialog.mode_combo.findData(gui.ConvertNotesDialog.ANTI))
         self.assertTrue(tiles[1].isChecked())
         dialog.deleteLater()
@@ -608,8 +601,6 @@ class KatSpacingConfigTests(_Session, unittest.TestCase):
 
     def setUp(self) -> None:
         super().setUp()
-        # Distinct, none matching the old derived 1/3/5 -- so a test that
-        # passed by accident against the old progression would fail here.
         self.window.gimmick_configs["barline"] = gui.GimmickConfig(
             kat_spacing1_ms=2, kat_spacing2_ms=6, kat_spacing3_ms=9,
         )
@@ -668,10 +659,6 @@ class KatSpacingDialogTests(_Session, unittest.TestCase):
 
     def test_the_dialog_round_trips_the_kat_fields_even_when_hidden(self):
         config = gui.GimmickConfig(kat_spacing1_ms=2, kat_spacing2_ms=6, kat_spacing3_ms=9)
-        # Opened on a layer that does not show these rows (fake_slider): the
-        # values must still come back unchanged, the same pattern as
-        # `fake_slider_bpm_multiplier`'s round trip in
-        # FakeSliderBpmMultiplierConfigTests above.
         dialog = gui.GimmickConfigDialog(config, "fake_slider", gui.GimmickConfig(), self.window)
         result = dialog.config()
         self.assertEqual(
@@ -732,7 +719,7 @@ class TimingLineDialogEffectsTests(unittest.TestCase):
 
     def test_an_unknown_bit_is_not_dropped(self):
         point = gui.TimingPoint.uninherited_at(1000, 180.0)
-        point.effects = 4  # nothing this dialog offers
+        point.effects = 4
         dialog = gui.TimingLineDialog(point)
         dialog.kiai_check.setChecked(True)
         self.assertEqual(dialog.effects(point), 5)
@@ -754,8 +741,6 @@ class TimingLineDialogEffectsTests(unittest.TestCase):
         dialog.deleteLater()
 
     def test_anti_barline_meter_survives_opening(self):
-        # 999 is anti-barline's "never stamp another bar"; OK without touching
-        # the box must not clamp it into an edit.
         point = gui.TimingPoint.uninherited_at(1000, 180.0)
         point.meter = 999
         dialog = gui.TimingLineDialog(point)
@@ -878,8 +863,6 @@ class ShinyNoteTests(_Session, unittest.TestCase):
             layer.drag_anchor_time = 9990.0
             layer.drag_mouse_x = layer.x_for_time(10150.0)
             layer._drag_y = y
-            # `shift_is_held` asks the platform for the live key state: Qt's
-            # cached modifiers go stale and a tap used to stick. See gui.py.
             with patch.object(chart_views, "shift_is_held", return_value=shift):
                 layer._update_drag_selection()
                 span = layer._row_span(y)
@@ -932,12 +915,10 @@ class ShinyNoteTests(_Session, unittest.TestCase):
         self.assertEqual(
             len(self._sliders_at(10000 + config.shiny_offset_ms)), config.shiny_count
         )
-        # The shiny's own red line, on the snap itself...
         self.assertEqual(
             len([p for p in self.document.timing_points if p.time == 10000 and p.uninherited]),
             1,
         )
-        # ...and the fake slider's own, on its own offset -- two lines, not one.
         self.assertEqual(
             len([
                 p for p in self.document.timing_points
@@ -1043,11 +1024,6 @@ class ShinyNoteTests(_Session, unittest.TestCase):
         config.shiny_bpm_multiplier = 0.5
         self.window._place_gimmick("fake_slider", "shiny", 10000)
 
-        # The red line sits on the snap itself, not on the stack -- see the
-        # table in gimmick_session.fake_slider's docstring. It is now the whole
-        # structure: the green line that paid the retiming back in SV was
-        # computed from the chart's own speed, which a shiny no longer
-        # inherits, so the retiming is not paid back at all.
         red = next(p for p in self.document.timing_points if p.time == 10000 and p.uninherited)
         self.assertAlmostEqual(red.bpm, base_bpm * 0.5)
         self.assertEqual(
@@ -1318,10 +1294,6 @@ class KiaiRangeTests(_Session, unittest.TestCase):
             self.window._add_sv_point(target, time_ms, sv)
 
     def test_every_point_in_the_range_carries_kiai(self):
-        # Kiai first: a shiny is refused outside one (see KiaiRefusalTests),
-        # so placing it after the section exists is what a mapper actually
-        # does, and lets this test its real subject -- that every line a
-        # placement writes inside an existing section still carries kiai.
         self._lines_at(9000, 12000)
         self.window._set_kiai_range(self.window._gimmick_pairing.target, 9000, 12000)
         self.window._place_gimmick("fake_slider", "shiny", 10000)
@@ -1433,8 +1405,6 @@ class LayerRemovalTests(_Session, unittest.TestCase):
         self.assertEqual(
             len(self.window._gimmick_views), len(gui.MainWindow.GIMMICK_LAYERS) - 1
         )
-        # ...and it stops being fed the playhead, which would call set_time on
-        # a deleted C++ object.
         self.assertNotIn(view, self.window._chart_views)
 
     def test_re_entering_the_page_brings_every_layer_back(self):
@@ -1521,8 +1491,6 @@ class SVLayerOwnershipTests(_Session, unittest.TestCase):
         self.assertNotIn(at, self.window._sv_layer_times("sv_chart", self.document))
         self.assertNotIn(
             at, self.window._sv_layer_times("sv_fake_slider", self.document))
-        # A line, not an object: a Generate sweep across the layer still
-        # targets its red lines and not this.
         self.assertNotIn(
             at, self.window._sv_layer_object_times("sv_barline", self.document))
 
@@ -1568,8 +1536,6 @@ class MultiFakeSliderToolTests(_Session, unittest.TestCase):
     def setUp(self) -> None:
         super().setUp()
         self.target = self.window._gimmick_pairing.target
-        # Kiai across the whole area these tests place in, to prove the tool
-        # cannot accidentally produce a shiny even where one would be legal.
         self.window._set_kiai_range(self.target, 0, 30000)
         self.config = self.window._gimmick_config("fake_slider")
 
@@ -1623,7 +1589,6 @@ class MultiFakeSliderToolTests(_Session, unittest.TestCase):
     def test_the_run_writes_no_timing_points_with_the_dial_off(self):
         added = self._place_run_with_red_lines(False)
         self.assertEqual(added, [], "the run writes sliders only")
-        # The sliders themselves are still there -- this is not a no-op tool.
         self.assertEqual(
             len(self._sliders_at(10000 + self.config.fake_slider_offset_ms)), 1,
         )
@@ -1678,8 +1643,6 @@ class MultiFakeSliderToolTests(_Session, unittest.TestCase):
                 len(self._sliders_at(position + self.config.fake_slider_offset_ms)), 1,
                 f"no slider at {position}",
             )
-        # And nothing was written past the click -- Start and End were both
-        # negative, so the run should not have overshot into positive space.
         self.assertEqual(self._sliders_at(10000 + self.config.fake_slider_offset_ms + 2), [])
 
     def test_the_whole_run_is_one_undo_step(self):
@@ -1789,7 +1752,6 @@ class KiaiSoundPasteTests(_Session, unittest.TestCase):
 
         added = [p for p in self.document.timing_points if p.uid not in before]
         self.assertEqual(len(added), 2, "both clipboard entries landed")
-        # Delta-mapped: the 500ms gap between the two is preserved.
         times = sorted(round(p.time) for p in added)
         self.assertEqual(times[1] - times[0], 500)
 
@@ -1800,11 +1762,6 @@ class SVPasteByIndexTests(_Session, unittest.TestCase):
     def setUp(self) -> None:
         super().setUp()
         self.target = self.window._gimmick_pairing.target
-        # The fixture carries its own fake slider (FULL_V14's fixed
-        # HitObjects, at 54692) -- layer 5's too, and left in place it is a
-        # fifth "remaining" millisecond every one of these tests would have
-        # to account for. Stripped so `self.owned` below is exactly the four
-        # this class places.
         self.document.hit_objects = [
             n for n in self.document.hit_objects if not gui.MainWindow.is_fake_slider(n)
         ]
@@ -1815,20 +1772,9 @@ class SVPasteByIndexTests(_Session, unittest.TestCase):
         self.window._active_sv_view = self.view
         self.owned = sorted(self.window._sv_layer_times("sv_fake_slider", self.document))
         self.assertEqual(len(self.owned), 4)
-        # Placement no longer leaves a green line behind: the fake slider layer
-        # carries no SV from the chart, so `_gimmick_commands` skips the
-        # restore point and the builder writes none either. The layer still
-        # *owns* these four milliseconds (asserted above) -- it just arrives
-        # with nothing on them, and a line has to be put there by hand before
-        # there is anything to paste onto. That is what layer 5's own green
-        # line tool leaves, and what this class is really exercising, so the
-        # lines are placed explicitly rather than relied on as a side effect.
         self.document.timing_points.extend(
             gui.TimingPoint.inherited_at(at, 1.0) for at in self.owned
         )
-        # Sorted and pushed into the views: appending behind their backs leaves
-        # each view's snapshot without the new uids, and a selection made of
-        # uids the view does not hold copies nothing at all.
         self.document.timing_points.sort(key=lambda p: p.time)
         self.window._refresh_difficulty_sv_views(self.target)
 
@@ -1847,10 +1793,6 @@ class SVPasteByIndexTests(_Session, unittest.TestCase):
         self.window._copy_sv_points()
         self.assertEqual(len(self.window._sv_clipboard), 2)
 
-        # A cursor between the second and third owned milliseconds, so the
-        # third and fourth are the two that remain: the old millisecond-delta
-        # path would snap this to the beat grid and offset from there,
-        # landing nowhere near either target.
         cursor = (self.owned[1] + self.owned[2]) / 2
         self.view.current_time = cursor
         self.window._paste_sv_points()
@@ -1863,21 +1805,17 @@ class SVPasteByIndexTests(_Session, unittest.TestCase):
         self.assertNotIn(grid_base, (self.owned[2], self.owned[3]))
 
     def test_a_short_clipboard_pastes_what_fits_against_few_remaining(self):
-        # Distinct values, or a match against any restore point would pass.
         for index, t in enumerate(self.owned):
             self.window._edit_sv_point(self.target, self._point_at(t).uid, 1.1 + index / 10)
         self.view.selected_uids = {self._point_at(t).uid for t in self.owned}
         self.window._copy_sv_points()
         self.assertEqual(len(self.window._sv_clipboard), 4)
 
-        # Only the last two owned milliseconds remain past this cursor.
         self.view.current_time = self.owned[2] - 1
         self.window._paste_sv_points()
 
         self.assertIn("2", self.window.status.text())
         self.assertIn("4", self.window.status.text())
-        # The first two clipboard entries (owned[0]'s and owned[1]'s values,
-        # in copy order) landed on the two positions that did remain.
         self.assertAlmostEqual(self._point_at(self.owned[2]).sv_multiplier, 1.1)
         self.assertAlmostEqual(self._point_at(self.owned[3]).sv_multiplier, 1.2)
 
@@ -1930,9 +1868,6 @@ class SVPasteByIndexTests(_Session, unittest.TestCase):
         self.window._copy_sv_points()
         self.assertEqual(len(self.window._sv_clipboard), 4)
 
-        # A shiny between the third and fourth owned milliseconds, carrying
-        # its own green line -- the exact scenario that used to insert an
-        # extra slot into the index-mapped walk.
         self.window._place_gimmick("fake_slider", "shiny", self.owned[2] + 20)
         config = self.window._gimmick_config("fake_slider")
         shiny_at = self.owned[2] + 20 + config.shiny_offset_ms
@@ -1970,7 +1905,6 @@ class SVPasteByIndexTests(_Session, unittest.TestCase):
         expected_base = gui.osu_snap_ms(max(0.0, gui.snap_time(
             gui.extract_timing_points(self.document), 5000.0, sv_view.snap_divisor,
         )))
-        # Plus the preset Position offset (owner, 2026-10-18).
         expected_base += self.window.settings.int_value("sv_generate/position_offset", -5)
         pasted = self._point_at(expected_base)
         self.assertAlmostEqual(pasted.beat_length, source_point.beat_length)
@@ -2000,7 +1934,6 @@ class IncludeShinyGenerationTests(_Session, unittest.TestCase):
             layer_id="sv_fake_slider",
         )
         self.assertIn(self.shiny_at, times)
-        # Ownership itself is untouched -- only this one sweep's targets grew.
         self.assertNotIn(
             self.shiny_at, self.window._sv_layer_object_times("sv_fake_slider", self.document)
         )
@@ -2020,8 +1953,6 @@ class FakeSliderBpmMultiplierConfigTests(_Session, unittest.TestCase):
 
     def test_the_dialog_round_trips_the_field_even_when_hidden(self):
         config = gui.GimmickConfig(fake_slider_bpm_multiplier=2.5)
-        # Opened on a layer that does not show this row (barline): the value
-        # must still come back unchanged.
         dialog = gui.GimmickConfigDialog(config, "barline", gui.GimmickConfig(), self.window)
         self.assertEqual(dialog.config().fake_slider_bpm_multiplier, 2.5)
         dialog.deleteLater()
@@ -2071,26 +2002,23 @@ class KeepSvConversionTests(_Session, unittest.TestCase):
     own SV survives -- exactly at every note, along its curve in between --
     with kiai and volume where they were."""
 
-    NOTES = [1000 + 250 * index for index in range(17)]  # 1000 .. 5000
+    NOTES = [1000 + 250 * index for index in range(17)]
 
     def setUp(self) -> None:
         super().setUp()
         from osu_io.timing import TimingPoint
 
-        # A linear 1.0x -> 2.0x sweep, one line per note, each offset 10ms
-        # back as mappers place them; kiai opening on a green line mid-sweep;
-        # the volume dropping on a flat green line after it.
-        sweep = self.NOTES[:9]  # 1000 .. 3000
+        sweep = self.NOTES[:9]
         greens = []
         for index, time_ms in enumerate(sweep):
             point = TimingPoint.inherited_at(time_ms - 10, 1.0 + index / (len(sweep) - 1))
             point.volume = 60
             greens.append(point)
-        greens[6].set_kiai(True)                      # 2490: kiai opens
+        greens[6].set_kiai(True)
         greens[7].set_kiai(True)
         greens[8].set_kiai(True)
         flat = TimingPoint.inherited_at(3990, 2.0, kiai=True)
-        flat.volume = 40                               # 3990: volume drops
+        flat.volume = 40
         red = TimingPoint.uninherited_at(0, 120)
         red.volume = 60
         closing = TimingPoint.uninherited_at(6000, 120)
@@ -2101,7 +2029,6 @@ class KeepSvConversionTests(_Session, unittest.TestCase):
         ]
         self.before = [(p.time, p.beat_length, p.uninherited, bool(p.kiai), p.volume)
                        for p in self.document.timing_points]
-        # Copies: the converter edits a kept kiai/volume edge in place.
         self.ordered_before = gui.sorted_by_time([dataclasses.replace(p) for p in self.document.timing_points])
 
     def _convert(self, mode, keep_sv=True, whole_map=True):
@@ -2145,11 +2072,8 @@ class KeepSvConversionTests(_Session, unittest.TestCase):
         self.assertGreater(len(set(round(v, 6) for v in wall)), 2 * 9, "a ramp, not nine steps")
 
     def test_converting_keeps_whistle_kats_and_their_positions(self):
-        # Owner, 2026-10-09: a whistle kat read as a don on the clap bit alone,
-        # so each was replaced by a fresh clap kat at the centre -- 713 notes of
-        # a real map lost their hitsound and their Fancy Arranger position.
         for note in self.document.hit_objects[::2]:
-            note.hit_sound = 2  # whistle
+            note.hit_sound = 2
             note.x, note.y = 400, 300
         before = [(n.time, n.hit_sound, n.x, n.y) for n in self.document.hit_objects]
         self._convert(gui.ConvertNotesDialog.STRUCTURE, whole_map=True)
@@ -2157,17 +2081,13 @@ class KeepSvConversionTests(_Session, unittest.TestCase):
         self.assertEqual(after, sorted(before))
 
     def test_a_kats_leading_bars_take_the_notes_speed_after_a_jump(self):
-        # Owner, 2026-10-09 (Darling Game Over Love, 50841ms): a Kat's mirrored
-        # bars sit before the note, and right after a speed change they still
-        # carried the old speed, so the bars came apart.
         from model.hit_object import HITSOUND_CLAP
         from osu_io.timing import TimingPoint
 
-        jump = TimingPoint.inherited_at(4000, 0.5)  # on the note's own millisecond
+        jump = TimingPoint.inherited_at(4000, 0.5)
         self.document.timing_points.append(jump)
-        self.document.hit_objects[12].hit_sound = HITSOUND_CLAP  # 4000: a kat
+        self.document.hit_objects[12].hit_sound = HITSOUND_CLAP
         after = self._convert(gui.ConvertNotesDialog.STRUCTURE, whole_map=True)
-        # The Kat's own bars: 3990 is the fixture's own flat line.
         cluster = [p for p in after if not p.uninherited and 3992 <= p.time <= 4008]
         self.assertTrue(any(p.time < 4000 for p in cluster), "the mirrored bars before the note")
         self.assertTrue(all(abs(p.sv_multiplier - 0.5) < 1e-9 for p in cluster),
@@ -2193,7 +2113,7 @@ class ConversionOverBpmSwitchTests(_Session, unittest.TestCase):
     line on a millisecond, so the chart's own switch beat the structure's
     60000 BPM line and the note stayed visible."""
 
-    NOTES = [1000 + 500 * index for index in range(7)]  # 1000 .. 4000
+    NOTES = [1000 + 500 * index for index in range(7)]
     SWITCH = 2500
 
     def setUp(self) -> None:
@@ -2226,7 +2146,6 @@ class ConversionOverBpmSwitchTests(_Session, unittest.TestCase):
             reds = self._red(self.SWITCH)
             self.assertEqual(len(reds), 1, mode)
             self.assertNotEqual(reds[0].beat_length, self.switch_beat, f"{mode}: the structure's line won")
-            # The section after it still runs at the switch's BPM.
             later = [p for p in self.document.timing_points if p.uninherited and self.SWITCH < p.time < 4000]
             self.assertTrue(any(abs(p.beat_length - self.switch_beat) < 1e-9 for p in later), mode)
             self.state.history.undo(self.state)

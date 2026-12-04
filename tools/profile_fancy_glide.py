@@ -85,7 +85,6 @@ def timed_paint(self, event) -> None:
 gui.TransformCanvas.paintEvent = timed_paint
 
 def _fail(*args):
-    # A modal "Open failed" would sit on the offscreen platform forever.
     raise SystemExit(f"open failed: {args[1:]}")
 
 
@@ -102,7 +101,7 @@ print(f"notes={len(canvas.notes)} canvas={canvas.width()}x{canvas.height()} "
       f"{'legacy' if legacy else 'current'} paintEvent")
 
 base = {note.original_index: (note.x, note.y) for note in canvas.notes}
-STEPS = 16  # a 260ms glide at 60fps
+STEPS = 16
 for glide in range(glides):
     shift = 40.0 if glide % 2 == 0 else 0.0
     target = {index: (x + shift, y) for index, (x, y) in base.items()}
@@ -112,7 +111,7 @@ for glide in range(glides):
         app.processEvents()
         app.sendPostedEvents(None, 0)
     if glide == 0:
-        paint_ms.clear()  # first glide pays the one-off cache build; report steady state
+        paint_ms.clear()
 
 paint_ms.sort()
 count = len(paint_ms)

@@ -35,7 +35,7 @@ def setUpModule() -> None:
 
 def _string(value: str) -> bytes:
     data = value.encode("utf-8")
-    assert len(data) < 128  # one ULEB128 byte
+    assert len(data) < 128
     return b"\x0b" + bytes([len(data)]) + data
 
 
@@ -50,7 +50,7 @@ def _osu_db(version: int, beatmaps: list[tuple[str, str, str, float]]) -> bytes:
         out += b"\x04" + struct.pack("<hhhq", 1, 0, 0, 0) + bytes(16) + bytes(8)
         for mode in range(4):
             if mode == osu_db.TAIKO:
-                pairs = [(64, stars + 1), (0, stars)]  # a DT rating first, to be skipped
+                pairs = [(64, stars + 1), (0, stars)]
                 out += struct.pack("<i", len(pairs))
                 for mods, value in pairs:
                     out += b"\x08" + struct.pack("<i", mods)
@@ -102,8 +102,6 @@ class StarColourTests(unittest.TestCase):
 
 class BpmTextTests(unittest.TestCase):
     def test_a_subnormal_beat_length_is_infinite_bpm_not_a_crash(self):
-        # EGTS 2022 writes `1.14514535393084E-319`: 60000 over it is inf, and
-        # round(inf) used to stop the difficulty list at its first chart.
         from ui import gui
 
         bpm = 60000.0 / 1.14514535393084e-319
@@ -112,13 +110,11 @@ class BpmTextTests(unittest.TestCase):
         self.assertEqual(song_select.format_bpm(150.2, 149.8), "150")
 
     def test_a_range_says_which_bpm_it_mostly_is(self):
-        # Owner, 2026-10-09: aleph-0 as "125–400 (250)", the density view's rule.
         from ui import gui
         from library.song_library import most_common_beat_length
 
         self.assertEqual(song_select.format_bpm(125, 400, 250), "125–400 (250)")
         self.assertEqual(song_select.format_bpm(250, 250, 250), "250", "one tempo needs no brackets")
-        # 250 for 60s, 400 for 20s, 125 for 10s up to the last object at 90s.
         lines = [(0.0, 240.0), (60000.0, 150.0), (80000.0, 480.0)]
         self.assertEqual(most_common_beat_length(lines, 90000.0), 240.0)
 
@@ -128,10 +124,8 @@ class SongDotTests(unittest.TestCase):
         from ui import gui
 
         self.assertEqual(song_select.song_dots_shown(6, 1000), (6, 0))
-        # 1000px allows 20 dots at most, so 40 charts are 18 dots and "+22".
         self.assertEqual(song_select.song_dots_shown(40, 1000), (18, 22))
         self.assertEqual(song_select.song_dots_shown(20, 1000), (20, 0))
-        # A narrow list gives the dots 40% of it: 300px is 8 slots.
         shown, more = song_select.song_dots_shown(12, 300)
         self.assertEqual(shown + more, 12)
         self.assertLessEqual(shown, 8)
@@ -202,12 +196,9 @@ class PageTests(unittest.TestCase):
         self._temp.cleanup()
 
     def key(self, widget, key, text=""):
-        # sendEvent, not widget.event(): only the former passes the filters.
         QApplication.sendEvent(widget, QKeyEvent(QKeyEvent.KeyPress, key, Qt.NoModifier, text))
 
     def test_the_band_holds_still_unless_the_song_is_heard(self):
-        # Owner, 2026-10-09: paused (or loading another pick), the playhead
-        # ran on from the preview point in silence.
         from PySide6.QtMultimedia import QMediaPlayer
 
         lib = self.window._library
@@ -230,11 +221,9 @@ class PageTests(unittest.TestCase):
         self.assertFalse(lib._banner_playing())
         state[0] = QMediaPlayer.PlayingState
         self.assertTrue(lib._banner_playing())
-        lib.preview_player = None  # tearDown's close() would stop the fake
+        lib.preview_player = None
 
     def test_a_long_pause_does_not_count_as_song_time_on_resume(self):
-        # Owner, 2026-10-09: paused for a long while, the playhead blinked to
-        # where the song would have been had it kept playing.
         from PySide6.QtMultimedia import QMediaPlayer
 
         lib = self.window._library
@@ -258,19 +247,15 @@ class PageTests(unittest.TestCase):
         lib._beat_anchor_ms = 20000.0
         state[0] = QMediaPlayer.PausedState
         lib._preview_state_changed(state[0])
-        wall[0] = 600000.0  # ten minutes paused
+        wall[0] = 600000.0
         state[0] = QMediaPlayer.PlayingState
         lib._preview_state_changed(state[0])
-        wall[0] += 8.0  # the first frame after resuming, before any new report
+        wall[0] += 8.0
         reading = lib._beat_clock()
-        lib.preview_player = None  # tearDown's close() would stop the fake
-        # Within the clock's own easing of a frame; ten minutes off before.
+        lib.preview_player = None
         self.assertLess(abs(reading - 20008.0), 5.0)
 
     def test_the_preview_clock_never_steps_back_between_coarse_positions(self):
-        # The player reports its position in ~52ms steps. Checked every frame
-        # against a 40ms bound, the stale value snapped the clock back 40ms
-        # five times a second: the chart preview's "a bit laggy".
         from PySide6.QtMultimedia import QMediaPlayer
 
         lib = self.window._library
@@ -292,10 +277,10 @@ class PageTests(unittest.TestCase):
         lib._beat_elapsed = Elapsed()
         lib._beat_anchor_ms = 10000.0
         readings = []
-        for frame in range(500):  # four seconds at 8ms
+        for frame in range(500):
             wall[0] = frame * 8.0
             readings.append(lib._beat_clock())
-        lib.preview_player = None  # tearDown's close() would stop the fake
+        lib.preview_player = None
         steps = [b - a for a, b in zip(readings, readings[1:])]
         self.assertGreaterEqual(min(steps), 0.0)
         self.assertLess(abs(readings[-1] - (10000 + wall[0])), 15.0)
@@ -317,8 +302,6 @@ class PageTests(unittest.TestCase):
         self.assertEqual(self.window.song_list.currentRow(), 0)
 
     def test_a_missing_chart_leaves_its_card_to_the_next_one(self):
-        # Owner, 2026-10-09: one of the last four had been deleted, and with
-        # only four remembered the row showed three.
         from ui import gui
 
         library = self.window._library
@@ -329,7 +312,7 @@ class PageTests(unittest.TestCase):
             charts.append(write_fixture(folder, "full_v14"))
         for chart in charts:
             library.remember_recent(chart)
-        charts[-1].unlink()  # the newest is gone
+        charts[-1].unlink()
         library.refresh_continue_row()
         shown = [card.path for card in library.continue_cards if not card.isHidden()]
         self.assertEqual(len(shown), song_select.RECENT_CHARTS_SHOWN)
@@ -337,7 +320,7 @@ class PageTests(unittest.TestCase):
 
     def test_opening_a_chart_puts_it_in_continue(self):
         library = self.window._library
-        library.refresh_continue_row()  # built from the real settings, before the patch
+        library.refresh_continue_row()
         self.assertTrue(library.continue_row.isHidden())
         self.window.song_list.setCurrentRow(0)
         self.window._library.open_selected_difficulty()
@@ -347,8 +330,6 @@ class PageTests(unittest.TestCase):
         self.assertEqual(library.continue_cards[0].path, recent[0][0])
 
     def test_song_select_opens_a_gameplay_preview_under_the_pair(self):
-        # Owner, 2026-10-09: from song select, chart + SV + gameplay; another
-        # difficulty opened from inside the editor gets the pair alone.
         self.window.song_list.setCurrentRow(0)
         self.window._library.open_selected_difficulty()
         first = self.window.state.source_path
@@ -369,14 +350,14 @@ class PageTests(unittest.TestCase):
         song = next(Path(self.window.song_list.item(0).data(Qt.UserRole)).glob("*.osu"))
         image = QImage(64, 36, QImage.Format_RGB32)
         image.fill(Qt.red)
-        image.save(str(song.parent / "bg.jpg"))  # the fixture's own background
+        image.save(str(song.parent / "bg.jpg"))
         self.stored["library/recent"] = json.dumps([[str(song), 0.0]])
         self.window._library.refresh_continue_row()
         card = self.window._library.continue_cards[0]
         self.assertIsNotNone(card.art)
         self.assertFalse(hasattr(card, "when"))
         card.resize(240, 60)
-        card.grab()  # paints without raising
+        card.grab()
 
     def test_a_path_saved_before_open_times_still_lists(self):
         song = next(Path(self.window.song_list.item(0).data(Qt.UserRole)).glob("*.osu"))
@@ -421,7 +402,6 @@ class PageTests(unittest.TestCase):
             with self.subTest(stale=stale):
                 self.window._library.star_ratings = osu_db.read(self._write_db(db, song, md5))
                 self.window._library.song_selected(0)
-                # Hashed off the GUI thread, and marked when it is done.
                 self.window._library.jobs.drain()
                 row = self.window.difficulty_list.item(0).data(Qt.UserRole + 1)
                 self.assertAlmostEqual(row["stars"], 4.5, places=5)
@@ -442,7 +422,7 @@ class PageTests(unittest.TestCase):
         library = self.window._library
         self.window.song_list.setCurrentRow(0)
         key = library._banner_art_key
-        library._banner_art_key = ("somewhere", "else")  # the user moved on
+        library._banner_art_key = ("somewhere", "else")
         library.jobs.drain()
         library._banner_art_decoded(key, None)
         self.assertIsNone(library.song_banner._art)
@@ -451,12 +431,12 @@ class PageTests(unittest.TestCase):
         library = self.window._library
         self.window.song_list.setCurrentRow(0)
         library._load_chart_preview()
-        library.jobs.drain()  # parsed on a worker
+        library.jobs.drain()
         self.assertEqual(library.chart_preview.chart_opacity, 1.0)
         self.window.song_list.setCurrentRow(1)
         self.assertEqual(library.chart_preview.chart_opacity, 0.0, "the old chart goes")
         library._load_chart_preview()
-        library.jobs.drain()  # parsed on a worker
+        library.jobs.drain()
         self.assertEqual(library.chart_preview.chart_opacity, 1.0, "the new one comes")
 
     def test_the_preview_follows_the_difficultys_own_audio(self):
@@ -528,8 +508,7 @@ class PageTests(unittest.TestCase):
         banner = self.window._library.song_banner
         banner.set_tempo([(0.0, 500.0), (1000.0, 400.0)], lambda: 0.0)
         self.assertAlmostEqual(banner.beat_phase_at(250.0), 0.5)
-        self.assertAlmostEqual(banner.beat_phase_at(1200.0), 0.5)   # 200 into a 400ms beat
-        # Past 300 BPM the flash halves until it is a pulse, not a flicker.
+        self.assertAlmostEqual(banner.beat_phase_at(1200.0), 0.5)
         banner.set_tempo([(0.0, 100.0)], lambda: 0.0)
         self.assertAlmostEqual(banner.beat_phase_at(100.0), 0.5)
 
@@ -544,10 +523,9 @@ class PageTests(unittest.TestCase):
         played = []
         self.window._library.play_ui_sound = lambda key, volume=None: played.append((key, volume))
         self.window._switch_page(gui.PAGE_EDITOR)
-        self.window._switch_page(gui.PAGE_EDITOR)  # already there: no page changed
-        self.window._show_page(gui.PAGE_LIBRARY)   # a map loading, not a click
+        self.window._switch_page(gui.PAGE_EDITOR)
+        self.window._show_page(gui.PAGE_LIBRARY)
         self.assertEqual(played, [("select_difficulty", 1.0)])
-        # Off in Settings, a page change is silent.
         self.window.settings.bool_value = lambda key, default=False: key != "audio/page_click" and default
         self.window._switch_page(gui.PAGE_EDITOR)
         self.assertEqual(len(played), 1)
@@ -556,7 +534,6 @@ class PageTests(unittest.TestCase):
         played = self._record_ui_sounds()
         self.window.song_list.setCurrentRow(0)
         self.key(self.window.song_list, Qt.Key_Down)
-        # The first difficulty coming up with the song is not a second pick.
         self.assertEqual(played, ["select_expand", "select_expand"])
         folder = Path(self.window.song_list.currentItem().data(Qt.UserRole))
         first = next(folder.glob("*.osu"))
@@ -633,7 +610,6 @@ class PageTests(unittest.TestCase):
         library.toggle_preview = lambda: toggles.append(True)
         self.window.toggle_playback = lambda: editor.append(True)
         self.window._show_page(gui.PAGE_LIBRARY)
-        # A difficulty was opened earlier: `document` reads it from the state.
         self.window.state = types.SimpleNamespace(document=object())
         self.window.play_shortcut.activated.emit()
         self.assertEqual((len(toggles), len(editor)), (1, 0))
@@ -665,22 +641,20 @@ class PageTests(unittest.TestCase):
         self.assertEqual(seen, [], "the art above the band is not a seek bar")
         press(quarter(), 195)
         self.assertAlmostEqual(seen[-1], 0.25)
-        banner.resize(800, 200)  # the splitter widened the pane
+        banner.resize(800, 200)
         press(quarter(), 195)
         self.assertAlmostEqual(seen[-1], 0.25)
 
     def test_a_new_song_rewinds_the_playhead_then_glides_out(self):
-        # Owner, 2026-10-09: back to the start, then out to the preview point.
-        # The banner reads reduced_motion through its own module.
         from ui import song_select
 
         banner = self.window._library.song_banner
         banner.set_tempo([(0.0, 500.0)], lambda: 30000.0)
         banner.set_duration(100000)
-        banner._tick_beat()                     # drawn at 0.30
+        banner._tick_beat()
         with unittest.mock.patch.object(song_select, "reduced_motion", return_value=False):
             banner.glide(rewind=True)
-        banner._now = 60000.0                   # the new song's preview point
+        banner._now = 60000.0
         path = []
         for t in (0.0, banner.REWIND_SHARE, 0.7, 1.0 - 1e-9):
             banner._glide_t = t
@@ -727,7 +701,7 @@ class PageTests(unittest.TestCase):
         self.window.song_list.setCurrentRow(0)
         library.difficulty_changed()
         library._load_chart_preview()
-        library.jobs.drain()  # parsed on a worker
+        library.jobs.drain()
         self.assertTrue(library.chart_preview.notes)
         library.chart_preview.resize(600, 300)
         natural = common.osu_screen_height_for(600)
@@ -775,7 +749,6 @@ class PageTests(unittest.TestCase):
         image = QImage(8, 8, QImage.Format_ARGB32)
         image.fill(0)
         image.save(str(self.root / "Tester - Test Song" / "taiko-roll-middle.png"))
-        # As after editing that set: the editor's skin holds its art.
         self.window.skin = TaikoSkin(None, self.root / "Tester - Test Song")
         library = self.window._library
         shown = {}
@@ -788,8 +761,6 @@ class PageTests(unittest.TestCase):
         self.assertEqual(shown, {"Tester - Test Song": True, "Other - Second Song": False})
 
     def test_the_chart_preview_comes_and_goes_with_the_song(self):
-        # Like the difficulties (owner, 2026-10-08): an empty black band
-        # before anything was picked read as broken.
         library = self.window._library
         self.window.show()
         self.window.song_list.setCurrentRow(-1)
@@ -797,14 +768,12 @@ class PageTests(unittest.TestCase):
         self.window.song_list.setCurrentRow(0)
         library.difficulty_changed()
         library._load_chart_preview()
-        library.jobs.drain()  # parsed on a worker
+        library.jobs.drain()
         self.assertTrue(library.chart_preview.isVisible())
         self.window.song_list.setCurrentRow(-1)
         self.assertFalse(library.chart_preview.isVisible())
 
     def test_the_song_select_stage_is_bare(self):
-        # Black, no skin bar, no cover past osu!'s edge (the gray strip on
-        # the right), and the hit target nearer the left than in game.
         from ui import gui
 
         preview = self.window._library.chart_preview

@@ -95,14 +95,10 @@ class WindowTestCase(unittest.TestCase):
         return self._sv_frame().sv_view
 
 
-# -- header / chrome layout -------------------------------------------------
 
 
 class HeaderStatusPositionTests(WindowTestCase):
     def _header_order(self):
-        # The header is a frame of its own (NSO draws it as a window).
-        # The chart name sits inside the header's scrolling group, so each
-        # widget is placed by the header item that holds it.
         row = self.window.settings_button.parentWidget().layout()
         items = [row.itemAt(j).widget() for j in range(row.count())]
         wanted = (self.window.chart_version_label, self.window.chart_title_label,
@@ -111,8 +107,6 @@ class HeaderStatusPositionTests(WindowTestCase):
                 if item is not None and (item is widget or item.isAncestorOf(widget))}
 
     def test_status_message_is_in_the_status_bar(self):
-        # Not the header: a message there read as a caption of the buttons
-        # beside it, and the header now names the chart instead.
         self.assertIs(self.window.status.parentWidget(), self.window.statusBar())
 
     def test_chart_name_sits_left_of_settings_and_the_page_tabs(self):
@@ -123,15 +117,11 @@ class HeaderStatusPositionTests(WindowTestCase):
         self.assertEqual(self.window.chart_version_label.text(), self.state.document.version)
 
     def test_file_derived_labels_never_render_markup(self):
-        # Difficulty, artist and file names are the mapper's text; a QLabel on
-        # AutoText would render "<img src=...>" in one as rich text.
         for label in (self.window.chart_version_label, self.window.chart_title_label,
                       self.window.status, self.window.gimmick_status):
             self.assertEqual(label.textFormat(), Qt.PlainText)
 
     def test_playhead_readouts_never_shrink_below_their_widest_text(self):
-        # A readout sized to its own text changed width as the digits ticked,
-        # and moved the timing bar beside it: 16 positions over one song.
         for label in (self.window.editor_timeline_strip, self.window.gimmick_timeline_strip,
                       self.window.timeline_time):
             self.assertGreaterEqual(
@@ -148,11 +138,9 @@ class HeaderStatusPositionTests(WindowTestCase):
 
 class DifficultyLabelTests(WindowTestCase):
     def test_every_view_frame_names_its_difficulty_in_its_header(self):
-        # Once per view, in the header beside it -- not above it.
         for frame in self.window._editor_views:
             self.assertIs(frame.layout().itemAt(0).widget(), frame.header)
             self.assertTrue(frame.header.isAncestorOf(frame.difficulty_name_label))
-            # Less the break points a too-long word gets (chart_views.breakable_words).
             self.assertEqual(
                 frame.difficulty_name_label.text().replace(chart_views.ZERO_WIDTH_SPACE, ""),
                 self.state.document.version)
@@ -173,7 +161,6 @@ class DifficultyLabelTests(WindowTestCase):
         self.assertEqual(stray, [], "the difficulty name must appear only at the right of each view")
 
 
-# -- SV editor: selection, delete, undo/redo --------------------------------
 
 
 class SVSelectionAndDeleteTests(WindowTestCase):
@@ -269,7 +256,6 @@ class HistoryRefreshTests(WindowTestCase):
         self.assertIs(self.window._history_target(), self.state)
 
 
-# -- SV editor: green-line mode, ghost, colours -----------------------------
 
 
 class GreenLineModeTests(WindowTestCase):
@@ -312,7 +298,6 @@ class GreenLineModeTests(WindowTestCase):
 
         added: list[float] = []
         view.point_add_requested.connect(lambda time_ms, _sv: added.append(time_ms))
-        # 30040ms is off-grid; the fixture's 120 BPM section snaps 1/4 to 125ms.
         _press(view, view.x_for_time(30040.0), y=60.0)
         self.assertEqual(added, [30000.0])
 
@@ -326,7 +311,6 @@ class GreenLineModeTests(WindowTestCase):
         view.tool = "green_line"
         added: list[float] = []
         view.point_add_requested.connect(lambda _time, sv: added.append(sv))
-        # A column each: a click on a line already placed drags it instead.
         for x, y in ((200.0, 37.0), (350.0, 61.3), (500.0, 88.9), (650.0, 120.4)):
             _move(view, x, y=y, buttons=Qt.MouseButton.NoButton)
             ghost = view._hover_sv
@@ -342,14 +326,14 @@ class GreenLineModeTests(WindowTestCase):
         _move(view, 400.0, y=70.0, buttons=Qt.MouseButton.NoButton)
         self.assertIsNotNone(view._hover_time)
         self.assertIsNotNone(view._hover_sv)
-        view.grab()  # must not raise
+        view.grab()
 
     def test_no_ghost_in_select_mode(self):
         view = self._sv_view()
         view.resize(800, 200)
         view.tool = "select"
         view._hover_time = 5000.0
-        view.grab()  # still must not raise
+        view.grab()
 
 
 class SVLineColourTests(unittest.TestCase):
@@ -374,7 +358,6 @@ class SVLineColourTests(unittest.TestCase):
         self.assertEqual(view.line_kinds()[250], "yellow")
 
 
-# -- one object per millisecond ---------------------------------------------
 
 
 class OnePerMillisecondTests(WindowTestCase):
@@ -453,7 +436,7 @@ class TransformOrderingTests(WindowTestCase):
         a note placed *earlier* than existing ones is a higher key -- so key
         order and time order disagree the moment insertion exists."""
         view = self._chart_view()
-        view.note_place_requested.emit("don", 500.0, False, False)  # before every fixture note
+        view.note_place_requested.emit("don", 500.0, False, False)
         early = next(n for n in self.state.document.hit_objects if n.time == 500)
         self.assertGreater(early.original_index, 0)
 
@@ -492,7 +475,6 @@ class ChartDeleteKeyTests(WindowTestCase):
         self.assertEqual(len(self.state.document.hit_objects), before)
 
 
-# -- clipboard ---------------------------------------------------------------
 
 
 class ClipboardTests(WindowTestCase):
@@ -610,8 +592,6 @@ class ClipboardTests(WindowTestCase):
 
     def test_every_pasted_note_lands_on_a_real_snap(self):
         view, beat = self._at_172_bpm()
-        # Two notes an exact number of 1/4 divisions apart, placed through the
-        # same snapping the editor places by, so the copy is on the grid.
         division = beat / 4.0
         for note, index in zip(self.state.document.hit_objects[:2], (0, 5)):
             note.time = view.snap_ms(index * division)
@@ -711,7 +691,6 @@ class ClipboardTests(WindowTestCase):
         self.window.paste_clipboard()
 
         self.assertEqual(len(self.state.document.timing_points), before + len(sources))
-        # The first line lands the preset Position offset ahead of the cursor.
         lead = self.window.settings.int_value("sv_generate/position_offset", -5)
         pasted = [p for p in self.state.document.timing_points if p.time == 30000 + lead]
         self.assertTrue(pasted)
@@ -785,7 +764,7 @@ class ClipboardTests(WindowTestCase):
         view.selected = {next(n.original_index for n in self.state.document.hit_objects if n.time == 1000)}
         self.window.copy_selection()
 
-        view.current_time = 2000.0  # already occupied by a note
+        view.current_time = 2000.0
         before = len(self.state.document.hit_objects)
         self.window.paste_clipboard()
 
@@ -793,7 +772,6 @@ class ClipboardTests(WindowTestCase):
         self.assertEqual(len([n for n in self.state.document.hit_objects if n.time == 2000]), 1)
 
 
-# -- function mode -----------------------------------------------------------
 
 
 class SVFunctionPlacementTests(WindowTestCase):
@@ -831,8 +809,6 @@ class SVFunctionPlacementTests(WindowTestCase):
         generated = sorted(
             p.time for p in self.state.document.timing_points if p.uid not in before_ids
         )
-        # The fixture's last uninherited section starts at 6000 with a 400ms
-        # beat, so 1/4 snaps land every 100ms.
         self.assertEqual(generated[0], 10000)
         self.assertEqual(generated[-1], 11000)
         self.assertTrue(all(b - a == 100 for a, b in zip(generated, generated[1:])))
@@ -845,15 +821,12 @@ class SVFunctionPlacementTests(WindowTestCase):
             key=lambda p: p.time,
         )
         self.assertEqual(generated[0].time, 995)
-        # Progress is still measured from the un-offset position, so the
-        # endpoints keep the requested rates exactly.
         self.assertAlmostEqual(generated[0].sv_multiplier, 1.0, places=2)
         self.assertAlmostEqual(generated[-1].sv_multiplier, 2.0, places=2)
 
     def test_generation_replaces_green_lines_it_lands_on(self):
         existing = next(p for p in self.state.document.timing_points if not p.uninherited)
         before = len(self.state.document.timing_points)
-        # Offset 0 puts a generated point exactly on the existing one at 2000.
         self.window._generate_sv(self.path, 1000.0, 3000.0, self._params())
         self.assertNotIn(existing.uid, {p.uid for p in self.state.document.timing_points})
         inherited_at_2000 = [
@@ -895,7 +868,6 @@ class SVFunctionDialogDefaultTests(unittest.TestCase):
         dialog.deleteLater()
 
 
-# -- playback / zoom ---------------------------------------------------------
 
 
 class SVFollowsPlaybackTests(WindowTestCase):
@@ -909,12 +881,6 @@ class SVFollowsPlaybackTests(WindowTestCase):
 
     def test_the_frame_clock_moves_the_sv_view(self):
         sv_view = self._sv_view()
-        # Both clocks, not just the interpolated one. While paused the frame
-        # loop snaps the interpolated clock to the source clock (osu!'s
-        # InterpolatingFramedClock does the same when the source is not
-        # running), so setting one and leaving the other behind is a state the
-        # app never produces -- seek_audio, _change_playback_speed and
-        # _player_position_changed all move the pair together.
         self.window.audio_anchor_position = 7777
         self.window.latest_audio_position = 7777
         self.window._next_frame_due_ns = 0
@@ -964,7 +930,6 @@ class ZoomIsPageWideTests(WindowTestCase):
         self.assertEqual(newest.chart_view.window_ms, 5500.0)
 
 
-# -- timing bar --------------------------------------------------------------
 
 
 class ZoomSpansDifficultiesTests(WindowTestCase):
@@ -1047,7 +1012,6 @@ class NoteSizeTests(WindowTestCase):
             view.setFixedHeight(height)
             normal, finisher = view.note_radii()
             self.assertLessEqual(normal, gui.TimelineGameplay.NOTE_RADIUS_MAX)
-            # 75%, then the finisher a third bigger again (owner, 2026-10-08).
             self.assertAlmostEqual(
                 finisher, normal * chart_views.EDITOR_STRONG_SCALE * gui.TimelineGameplay.FINISHER_ENLARGE)
 

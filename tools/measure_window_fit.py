@@ -46,7 +46,6 @@ for index, name in ((gui.PAGE_LIBRARY, "library"), (gui.PAGE_EDITOR, "editor"),
         app.processEvents()
     frame, minimum = window.frameGeometry(), window.minimumSizeHint()
     over = max(0, minimum.width() - screen.width()), max(0, minimum.height() - screen.height())
-    # Windows' quarter snap on a 1080p screen: the frame, title bar included.
     chrome = frame.size() - window.size()
     snap = minimum.width() + chrome.width() <= 960 and minimum.height() + chrome.height() <= 540
     print(f"{name}: frame {frame.width()}x{frame.height()}, minimum {minimum.width()}x{minimum.height()}, "

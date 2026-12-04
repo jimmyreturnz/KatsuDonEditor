@@ -26,11 +26,6 @@ from audio.audio_engine import (
     CHANNELS, SAMPLE_RATE, SEQUENCE_FRAMES, TimeStretcher, downmix_to_mono, frame_for_ms, grain_offset_ms,
 )
 
-# Rankable audio is MP3 <= 192 kbps or Ogg <= 208 (audio/rankable.py), so the
-# encoders take a bitrate rather than a quality: LAME V0 and Vorbis q8 wrote
-# ~245 and ~256 kbps, over the cap and upward from most sources (owner,
-# 2026-11-21). LAME's leading delay is not trimmed here: LAME writes it into
-# its gapless header and osu!'s BASS removes it on decode.
 ENCODERS = {".mp3": "libmp3lame", ".ogg": "libvorbis"}
 
 
@@ -49,10 +44,6 @@ def render(pcm: bytes, rate: float, pitch: bool) -> bytes:
             break
         out += block
     if not pitch:
-        # The splice search lands ahead of the read head, so the audio runs
-        # `grain_offset_ms` of song time early (see `_MEASURED_OFFSET_ANCHORS_MS`).
-        # The engine corrects its playhead for it; a file has no playhead, so
-        # the audio itself is moved back by that much output time.
         out[:0] = bytes(frame_for_ms(grain_offset_ms(rate) / rate) * CHANNELS * 2)
     return bytes(out)
 
@@ -71,11 +62,8 @@ def write_audio(pcm: bytes, path_stem: Path, suffix: str = ".mp3", kbps: int | N
             input=pcm, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if done.returncode == 0:
             return target
-        target.unlink(missing_ok=True)  # a build without that encoder: WAV it is
+        target.unlink(missing_ok=True)
     target = path_stem.with_name(path_stem.name + ".wav")
-    # "xb" through open(), not wave.open(): wave takes only r/rb/w/wb, so
-    # every machine without ffmpeg failed here ("mode must be r, rb, w, or
-    # wb", a user's report 2026-10-23). x keeps an existing file untouched.
     with open(target, "xb") as raw, wave.open(raw, "wb") as handle:
         handle.setnchannels(CHANNELS)
         handle.setsampwidth(2)

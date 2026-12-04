@@ -45,49 +45,17 @@ from ui.common import (
 )
 
 
-# **A fake slider is #fcb806 and nothing else, outside a chorus.** There is no
-# separate "shiny" effect and no brightening with stack depth: a pile of them
-# is a pile of identical opaque heads and reads as one, which is what it is.
-# Inside a chorus they pulse like everything else -- each object on the pile
-# takes its own stamp in the flash pass below, so a deep stack pulses harder
-# than a lone one, and outside a chorus there is nothing to see.
-#
-# Several richer models were tried against real readings and none of them
-# closed; this is the one that is simply true by construction.
-#
-# A drumroll head's pulse is the drumroll's own yellow, and a pile of them
-# (a shiny) adds that yellow to the note on top: the owner's Hyper Bass in
-# game reads #ea452c -> #ff9236 on a shiny don, green +77 against blue +10,
-# which is yellow light and not white.
 KIAI_PULSE_COLOR = DRUMROLL_COLOR
 
 
-# Every object's kiai flash starts at this, additive, in its own colour
-# brightened (`kiai_brighten`): stable's `Ruleset.UpdateKiai` (peppy's paste in
-# ppy/osu#26990), 2026-10-28. A pile of fake sliders stamps once per object.
 KIAI_PULSE_ALPHA = round(0.3 * 255)
-# Stable looks timing up 5ms ahead of the clock: a point is in force -- its
-# kiai flag, and a red line's beat -- from 5ms before its time.
 KIAI_LOOKAHEAD_MS = 5.0
 
 
-# Deliberately far below KIAI_PULSE_ALPHA: this one washes the *entire* view
-# rect rather than a single note-sized circle, so the same alpha that reads as
-# a glow on a note would read as a floodlight over the whole lane.
-# Halved on 2026-10-07 with KIAI_GLOW_STRENGTH: the owner found the lane's kiai
-# glow too bright, and this is its stand-in when a skin has none.
 PLAYFIELD_PULSE_ALPHA = 8
 
 
-# How much of `taiko-bar-right-glow` a kiai beat shows at its peak. The art is
-# drawn at full strength in game too, but there it sits under a playfield the
-# player is looking *through*; here it is most of what the view is, and at
-# full opacity every beat of a chorus flashed the whole preview.
 KIAI_GLOW_STRENGTH = 0.5
-# A fake slider stops scrolling after this much more of slider length once its
-# cap reaches the hit position (owner's stable test map, 2026-10-28: -200 at
-# 3x stops 238ms on). taiko-rs has the same rule. How it fades is
-# `roll_fade`'s.
 FAKE_SLIDER_FREEZE_LENGTH = 200.0
 
 
@@ -104,22 +72,10 @@ def fake_slider_freeze(time_ms: float, ahead_ms: float, length: float, now_ms: f
     appeared (owner, 2026-10-30)."""
     moving = ahead_ms / max(1e-9, length) * FAKE_SLIDER_FREEZE_LENGTH
     return max(0.0, now_ms - max(time_ms, time_ms - ahead_ms + moving))
-# Stable's taiko PreEmpt is capped here: `min(5000, 600 / VelocityAt(first
-# timing point) / 0.6 * 1000)`, read from osu!.exe (2026-10-30).
 SPINNER_PREEMPT_CAP_MS = 5000
-# Where a pop-up fake slider's head stands (`_pop_up`), fitted to the owner's
-# stable screenshot (1080p): heads 95px apart per 30 of length, the -300 one
-# 270px past the target, on a 1560px lane. So lane fractions per unit of
-# length, counted from length 215: -510, the farthest, at 60%.
-# ponytail: a fit to one screenshot; re-measure if another map disagrees.
 POP_UP_PER_LENGTH = 95.0 / 30.0 / 1560.0
 POP_UP_FROM_LENGTH = 215.0
-# A pop-up head's fade in: lazer's swell 666ms (owner: a half beat was too
-# fast, 2026-10-28). No fade out: gone at its time, as in stable.
-# ponytail: guessed from "too fast"; measure stable's if it still looks off.
 POP_UP_FADE_MS = 666.0
-# Standing pop-ups per cached layer (`_draw_notes`): the one the playhead is
-# eating recomposes every frame, and every layer is a blit of the lane.
 POP_UP_LAYER = 128
 
 
@@ -245,8 +201,6 @@ class KiaiBeats:
                 fire = time + math.floor((at_ms - time) / beat) * beat
                 if fire >= start:
                     return fire, self.lengths[line]
-                # The line's own fire as it takes over, unless the beat it
-                # takes over on has the index the line before was already at.
                 if line > 0:
                     previous = line - 1
                     while previous > 0 and self.starts[previous] >= start:
@@ -288,7 +242,6 @@ def kiai_flash(beats: KiaiBeats, kiai_bands, now_ms: float, end_ms: float = math
             return 0.0
         if fire + KIAI_LOOKAHEAD_MS < kiai_bands[band][1]:
             break
-        # Kiai off then: the last fire inside the band before.
         at = math.nextafter(kiai_bands[band][1] - KIAI_LOOKAHEAD_MS, -math.inf)
     span = min(length, end_ms - fire)
     if span <= 0 or now_ms - fire >= span:
@@ -344,27 +297,18 @@ def draw_note_light(
             element = "taikobigcircle" if big else "taikohitcircle"
         stamp = skin.flash(element, round(radius * 2), QColor(*colour))
     if stamp is not None:
-        # Opacity rather than the colour's alpha: the silhouette is already the
-        # right colour at the artwork's own alpha, and multiplying a second
-        # alpha into it is what the painter's opacity does for free.
         opacity = painter.opacity()
         painter.setOpacity(opacity * min(255, alpha) / 255.0)
         if width is not None:
             draw_stretched(
                 painter, QRectF(x, y - stamp.height() / 2.0, width, stamp.height()), stamp)
         else:
-            # Centred at the artwork's own size rather than forced into a
-            # square: a note circle is square and comes out identical either
-            # way, but `taiko-roll-end` is 64x128 and squaring it would squash
-            # the light off the shape it is meant to be lighting.
             left = x if top_left else x - stamp.width() / 2.0
             painter.drawPixmap(QPointF(left, y - stamp.height() / 2.0), stamp)
         painter.setOpacity(opacity)
     elif width is not None:
         painter.fillRect(QRectF(x, y - radius, width, radius * 2), QColor(*colour, min(255, alpha)))
     else:
-        # No skin: the built-in note *is* a full disc, so the ellipse is its
-        # own shape rather than an approximation of one.
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(*colour, min(255, alpha)))
         painter.drawEllipse(QPointF(x, y), radius, radius)
@@ -384,36 +328,18 @@ def draw_kiai_flash(
     )
 
 
-# Screen distance one whole beat covers at 1.0x SV. osu!taiko's scroll speed is
-# proportional to BPM x SV, so a beat occupies the same distance at every BPM --
-# which is what makes this a constant rather than a function of beat length.
-# Object sizes, taken from osu!taiko rather than chosen. `TaikoHitObject
-# .DEFAULT_SIZE = 0.475f` is a fraction of the playfield height (its
-# `BASE_HEIGHT` is 200), so a note's diameter is 0.475 of the lane and its
-# radius half of that. What was here before -- `min(30.0, height * 0.19)` --
-# was both too small and capped at a pixel count, so the notes stopped growing
-# with the view and the proportions drifted further the taller it got.
 TAIKO_NOTE_SIZE = 0.475
 
 
-# taiko-barline, 4x175, centred on the bar.
 PLAYFIELD_BARLINE_WIDTH = 4.0 / PLAYFIELD_UNIT
 
 
 PLAYFIELD_BARLINE_HEIGHT = 175.0 / PLAYFIELD_UNIT
 
 
-# The hit target's centre, in playfield units from the left edge: the right
-# area is padded by INPUT_DRUM_WIDTH (180), and the hit target is a 200-wide
-# container at X = -24 in it (`TaikoPlayfield`). 256 playfield units is exactly
-# the 160 stable units `ComputeTimeRange` measures from, so the two agree.
 GAMEPLAY_HIT_X_UNITS = 180.0 - 24.0 + 200.0 / 2.0
 
 
-# The input drum, ppy/osu `TaikoPlayfield.INPUT_DRUM_WIDTH`, drawn only by the
-# autoplay. Its pieces as `LegacyInputDrum` places them, in playfield units:
-# (half, element, x, y, mirrored), with halves numbered 1 left kat, 2 left
-# don, 3 right don, 4 right kat. Stable's offsets are 480-space, hence 1.6.
 INPUT_DRUM_WIDTH = 180.0
 
 
@@ -436,10 +362,6 @@ DRUM_LAYOUT_PRE_2_1 = (
 )
 
 
-# LegacyHalfDrum's press: `FadeTo(1, 80 * (1 - Alpha)).Delay(100)
-# .FadeOut(50)`. osu-framework's Delay counts from the *start* of the
-# sequence, not the end of the fade before it, so the half goes dark at 100ms
-# and is gone at 150ms. Read as consecutive steps it held for 230ms.
 DRUM_HIT_DOWN_MS = 80.0
 
 
@@ -465,24 +387,18 @@ def _drum_hit_alpha(since: float, start: float) -> float:
     return start + (1.0 - start) * (1.0 - (1.0 - t) ** 2)
 
 
-# LegacyKiaiGlow.
 KIAI_GLOW_IN_MS = 100.0
 
 
 KIAI_GLOW_OUT_MS = 600.0
 
 
-KIAI_GLOW_SCALE = 0.8  # TaikoLegacyHitTarget.SCALE
+KIAI_GLOW_SCALE = 0.8
 
 
-HIT_TARGET_NOTE_ALPHA = 0.22  # its taikobigcircle
+HIT_TARGET_NOTE_ALPHA = 0.22
 
 
-# Its approachcircle: `SCALE + 0.03` of the art's own size, not fitted to the
-# note. Fitting it was wrong both ways (owner, 2026-10-11): by canvas, a ring
-# drawn on a 192px canvas came out a different size from one on 128; by
-# visible ink, riun's soft rainbow glow counted as ring and the line inside it
-# landed smaller than the note.
 HIT_TARGET_RING_SCALE = KIAI_GLOW_SCALE + 0.03
 
 
@@ -495,37 +411,21 @@ KIAI_GLOW_KICK_MS = 80.0
 KIAI_GLOW_COLOR = QColor(255, 228, 0)
 
 
-# Scroll distance per beat at 1.0x SV, in stable units:
-# `100 * SliderMultiplier * VELOCITY_MULTIPLIER(1.4)`. `_scroll_scale` already
-# carries SliderMultiplier / SLIDER_MULTIPLIER_ASSUMED, so the assumed value is
-# folded back in here and the product is osu!'s number.
 GAMEPLAY_STABLE_UNITS_PER_BEAT = 100.0 * 1.4 * SLIDER_MULTIPLIER_ASSUMED
 
 
 GAMEPLAY_LOCK_ASPECT = True
 
 
-# TaikoModEasy / TaikoModHardRock multiply the map's SliderMultiplier, so the
-# scroll speed and every drumroll's length change together, as in game.
 MOD_SLIDER_MULTIPLIER = {"EZ": 0.8, "HR": 1.4 * 4.0 / 3.0}
 
 
-# TaikoModHidden: a hit starts fading when it is a full scroll length out
-# (fade_out_start_time 1) and is gone 0.375 of that length later. Hits only:
-# drumrolls and swells are not in its list and stay visible.
 HD_FADE_START = 1.0
 
 
 HD_FADE_DURATION = 0.375
 
 
-# TaikoModFlashlight: a circle of radius 200 playfield units (the playfield's
-# height), black by 1.4x that (`CircularFlashlight`'s smoothstep, smoothness
-# 1.4). Centred at stable (208, 208): `new Vector2(208 * 1.6 * Scale.X)` sets
-# both axes. The playfield's top is at stable y 135
-# (`TaikoPlayfieldAdjustmentContainer.Y = 135 / 480`), so the centre sits
-# slightly right of the hit target and slightly below the lane's middle.
-# Not modelled: the 2.5x it opens to during a break (breaks are not parsed).
 FL_RADIUS_UNITS = 200.0
 
 
@@ -548,8 +448,6 @@ def flashlight_combo_scale(combo: int) -> float:
 
 
 
-# Red-line sections and notes per culling block (`_section_blocks`,
-# `_screen_blocks`), taiko-rs's 128 for notes.
 SECTION_BLOCK = 64
 NOTE_BLOCK = 128
 
@@ -568,36 +466,21 @@ class GameplayViewerView(QWidget):
     """
 
     seek_requested = Signal(int)
-    # A left click on a note: its original_index. Only the Editor page's
-    # previews say so (`click_selects`): this is not a test play, so a click
-    # is "that one", and the chart view selects it (owner, 2026-11-04).
     note_clicked = Signal(int)
 
     def __init__(self) -> None:
         super().__init__()
         self.click_selects = False
-        # paintEvent fills the whole rect, at any View opacity
-        # (`paint_view_ground`); saying so keeps the page's map backdrop out
-        # of every per-frame repaint.
         self.setAttribute(Qt.WA_OpaquePaintEvent, True)
         self.notes = []
         self.note_times: list[int] = []
-        # Predicate deciding which hit objects scroll past; see refresh_notes.
         self.object_filter = None
-        # Both kinds, sorted: SV needs the inherited points, the beat grid and
-        # barlines need the uninherited ones.
         self.timing_points: list[TimingPoint] = []
         self.beat_points: list[TimingPoint] = []
         self._beat_times: list[float] = []
-        # (start_ms, end_ms) kiai sections; see refresh_notes and paintEvent's
-        # pulse block. kiai_bands_for lets a host share the cached bands the
-        # way other views do -- see MainWindow._share_kiai_bands.
         self.kiai_bands: list[tuple[int, int]] = []
         self.kiai_bands_for = None
-        # The map's [Difficulty] SliderMultiplier, until a document is loaded.
         self.slider_multiplier = SLIDER_MULTIPLIER_ASSUMED
-        # Scroll velocity in beats per millisecond, one entry per timing-point
-        # timestamp, so velocity_at is a binary search instead of a walk.
         self._velocity_times: list[float] = []
         self._velocities: list[float] = []
         self._slowest_velocity = 1.0 / 500.0
@@ -605,8 +488,6 @@ class GameplayViewerView(QWidget):
         self._section_slowest: list[float] = []
         self._section_blocks: list[tuple[int, int, float, float, float]] = []
         self._max_extend_ms = 0.0
-        # Slider/spinner end time by note uid, rebuilt per edit -- see
-        # refresh_notes. Circles are simply absent.
         self._end_times: dict[int, float] = {}
         self._phantom_ends: dict[int, float] = {}
 
@@ -614,10 +495,7 @@ class GameplayViewerView(QWidget):
         self.snap_divisor = 4
         self.wheel_accumulator = 0.0
         self.last_rendered_time = -1.0
-        # The mods in force (see MOD_ORDER). HR/EZ change the map's own
-        # SliderMultiplier, so the document is kept to re-derive from.
         self.mods: frozenset[str] = frozenset()
-        # The status bar's Custom rate, None under a rate mod or none at all.
         self.custom_rate: float | None = None
         self._document = None
 
@@ -626,35 +504,20 @@ class GameplayViewerView(QWidget):
         self.slider_brush = QColor(*DRUMROLL_COLOR)
         self.spinner_band_brush = QColor(190, 195, 205, 90)
         self.note_pen = QPen(QColor(15, 18, 24, 220), 2)
-        # An osu! skin's own note art, or the built-in drawing when no skin is
-        # chosen and for any element a chosen skin does not ship.
         self.skin = TaikoSkin()
 
         self.restyle_pens()
 
         self.setMinimumHeight(GAMEPLAY_MIN_HEIGHT)
         self.setFocusPolicy(Qt.StrongFocus)
-        # A fraction of the osu!-screen height below, for the song select's
-        # smaller preview; None is the whole of it.
         self.height_share: float | None = None
-        # Called with the new height whenever resizeEvent sets one.
         self.height_changed = None
-        # The song select's preview sits on the detail pane, not on a page
-        # backdrop, so Settings > View opacity is not about it.
         self.follows_view_opacity = True
-        # The song select's bare stage (owner, 2026-10-08): black, no skin
-        # playfield, no cover past osu!'s screen edge, and the hit target
-        # nearer the left -- a glance at the chart, not a picture of the game.
         self.plain_stage = False
-        # The chart's opacity, apart from the playfield's: song select fades
-        # one chart out and the next in (owner, 2026-10-09) while the stage
-        # and the hit target stay put. Barlines and notes; never the lane.
         self.chart_opacity = 1.0
         self._chart_fade: QVariantAnimation | None = None
         self._chart_fade_then = None
         self.hit_x_units = GAMEPLAY_HIT_X_UNITS
-        # (style, binding, left_handed) while an autoplay plays this preview,
-        # else None. Its hits, per drum half (1-4), sorted: see _rebuild_hits.
         self.autoplay: tuple[str, str, bool] | None = None
         self._half_hits: dict[int, list[float]] = {}
         self._all_hits: list[float] = []
@@ -699,7 +562,7 @@ class GameplayViewerView(QWidget):
             self._chart_fade.valueChanged.connect(self._set_chart_opacity)
             self._chart_fade.finished.connect(lambda: self._chart_fade_then and self._chart_fade_then())
         fade = self._chart_fade
-        fade.stop()  # a fade cut short never calls its `then`
+        fade.stop()
         self._chart_fade_then = then
         if reduced_motion() or duration_ms <= 0 or not self.isVisible():
             self._set_chart_opacity(to)
@@ -715,7 +578,6 @@ class GameplayViewerView(QWidget):
         self.chart_opacity = float(value)
         self.update()
 
-    # -- document ------------------------------------------------------------
 
     def load_document(self, document) -> None:
         self.refresh_notes(document)
@@ -723,10 +585,6 @@ class GameplayViewerView(QWidget):
         self.update()
 
     def refresh_notes(self, document) -> None:
-        # Same predicate TimelineGameplay.object_filter is: the gimmick page's
-        # per-layer gameplay previews show one layer's objects scrolling, so a
-        # fake slider can be judged without the real chart's notes over it.
-        # Timing is never filtered -- it is what moves the notes.
         if self.object_filter is None:
             self.notes = document.hit_objects
         else:
@@ -742,9 +600,6 @@ class GameplayViewerView(QWidget):
         self.beat_points = uninherited_points(self.timing_points)
         self._beat_times = [point.time for point in self.beat_points]
         self._rebuild_velocities()
-        # End times once per edit, not per note per frame. Every visible note
-        # asked for one while painting, and each answer cost two binary searches
-        # over the full point list.
         self._max_extend_ms = 0.0
         self._end_times = {}
         self._phantom_ends = {}
@@ -754,17 +609,9 @@ class GameplayViewerView(QWidget):
                 self._end_times[note.uid] = end
                 self._max_extend_ms = max(self._max_extend_ms, end - note.time)
                 continue
-            # A fake slider's body runs *backwards* from its head. Cached in the
-            # same pass rather than recomputed while painting, because a shiny
-            # note is a stack of twenty of them on one millisecond.
             phantom = self._compute_phantom_end(note)
             if phantom is not None:
                 self._phantom_ends[note.uid] = phantom
-                # It is drawn forward of its head all the same -- the negative
-                # duration becomes a track reaching *right* -- so it widens the
-                # slice like any other body. Without this a long one vanished
-                # the moment its head left the window, taking a thousand pixels
-                # of still-visible track with it.
                 self._max_extend_ms = max(
                     self._max_extend_ms, abs(phantom - note.time))
         self._rebuild_hits()
@@ -787,8 +634,6 @@ class GameplayViewerView(QWidget):
         if self.autoplay is None or not self.notes:
             return
         style, binding, left = self.autoplay
-        # What stable's derailed object window never reaches can't be hit,
-        # autoplay included, and isn't a miss either (`stable_window`).
         unhittable = unhittable_circles(
             [(int(note.time), self._stable_end_time(note), note.is_circle) for note in self.notes],
             self._preempt_ms())
@@ -801,13 +646,9 @@ class GameplayViewerView(QWidget):
                 [(note.time, note.is_kat, note.is_finisher) for note in circles],
                 beat, style, binding, left)))
         circle_times = [float(note.time) for note in circles]
-        # Rolls stacked on one place tick on the same milliseconds, and one
-        # press is one hit: the first roll there takes it and the rest are
-        # not misses either (owner, 2026-11-04).
         ticked = set()
         for note in self.notes:
             if note.is_slider and note.uid in self._end_times:
-                # A tick between the notes would take a note's timing window.
                 if spans_circles(note.time, self._end_times[note.uid], circle_times):
                     continue
                 for hit in autoplay.roll_halves(drumroll_tick_times(
@@ -821,8 +662,6 @@ class GameplayViewerView(QWidget):
             for half in halves:
                 self._half_hits[half].append(time_ms)
 
-    # Timing points move the notes here (that is the whole point of the view),
-    # so an SV edit refreshes exactly like a note edit does.
     refresh_points = refresh_notes
 
     def set_skin(self, skin: TaikoSkin) -> None:
@@ -910,9 +749,6 @@ class GameplayViewerView(QWidget):
         if note.is_spinner:
             return float(note.end_time) if note.end_time is not None else None
         if note.is_slider and note.length is not None and note.slides is not None:
-            # beat_points, not timing_points: active_uninherited_at steps back
-            # over inherited points one at a time, and an SV-heavy map puts
-            # thousands of them between two red lines.
             timing = active_uninherited_at(self.beat_points, note.time)
             duration = duration_for_slider_length(
                 note.length * note.slides, timing.beat_length,
@@ -921,7 +757,6 @@ class GameplayViewerView(QWidget):
             return note.time + duration if duration > 0 else None
         return None
 
-    # -- scroll velocity -----------------------------------------------------
 
     def _rebuild_velocities(self) -> None:
         """Scroll velocity in beats per millisecond, per timing-point timestamp.
@@ -935,8 +770,6 @@ class GameplayViewerView(QWidget):
         Stored in beats rather than pixels so the base scroll speed stays a
         pure render-time scale: Ctrl+wheel costs a repaint, not a rebuild.
         """
-        # Read once for the whole table rather than per point: it is a
-        # property of the map, and it cannot change inside one rebuild.
         scroll_scale = self._scroll_scale
         points = self.timing_points
         beat_length = active_uninherited_at(points, points[0].time if points else 0.0).beat_length
@@ -952,15 +785,8 @@ class GameplayViewerView(QWidget):
             group = points[index:group_end]
             index = group_end
             for point in group:
-                # A red line of no length (0, negative, NaN) leaves the beat
-                # as it was, as the client does; floored to 1e-4 ms it sent
-                # everything after it off screen in an instant.
                 if point.uninherited and point.beat_length > 0:
                     beat_length = point.beat_length
-            # An inherited point sharing the timestamp wins over the 1.0x reset
-            # an uninherited one would apply -- the same rule as sv_series, for
-            # the same reason: a green line stacked on a red one is how mappers
-            # set the speed a new BPM section starts at.
             inherited = [point for point in group if point.inherited]
             if inherited:
                 sv = inherited[-1].sv_multiplier
@@ -972,21 +798,13 @@ class GameplayViewerView(QWidget):
             times, velocities = [0.0], [self._beats_per_ms(beat_length, 1.0) * scroll_scale]
         self._velocity_times = times
         self._velocities = velocities
-        # The slowest section decides how far ahead a full screen can reach,
-        # and so how many notes the visible-range lookup has to consider.
         self._slowest_velocity = min(velocities)
-        # Per red-line section, for `barline_times`: asked every frame for
-        # every section once the visible range spans the map.
         self._section_slowest = [
             self.slowest_velocity_in(
                 point.time,
                 self.beat_points[i + 1].time if i + 1 < len(self.beat_points) else float("inf"))
             for i, point in enumerate(self.beat_points)
         ]
-        # The same per block of sections, taiko-rs's NoteBlock: a block that
-        # cannot reach the screen at its own slowest is skipped whole. A
-        # pop-up stack is a red line per object, and walking each of them
-        # every frame was most of a frame (senpai, notice me! [w]).
         self._section_blocks = []
         for first in range(0, len(self.beat_points), SECTION_BLOCK):
             after = min(first + SECTION_BLOCK, len(self.beat_points))
@@ -994,8 +812,6 @@ class GameplayViewerView(QWidget):
                 first, after, self.beat_points[first].time,
                 self.beat_points[after].time if after < len(self.beat_points) else float("inf"),
                 min(self._section_slowest[first:after])))
-        # What a pop-up fake slider fades in by (`_pop_up`): its own red line
-        # is a 1ms gimmick line.
         last = self.notes[-1].time if self.notes else (points[-1].time if points else 0.0)
         self._main_beat = most_common_beat_length(points, last) or 500.0
 
@@ -1022,8 +838,6 @@ class GameplayViewerView(QWidget):
 
     @staticmethod
     def _beats_per_ms(beat_length: float, sv: float) -> float:
-        # Guarded rather than trusted: the invisible-note gimmick authors
-        # beat_length = 0.0001, and a hand-edited map can carry a zero.
         return max(0.01, sv) / max(1e-4, beat_length)
 
     def velocity_at(self, time_ms: float) -> float:
@@ -1203,8 +1017,6 @@ class GameplayViewerView(QWidget):
         gradient = QRadialGradient(centre, outer)
         gradient.setColorAt(0.0, QColor(0, 0, 0, 0))
         gradient.setColorAt(inner, QColor(0, 0, 0, 0))
-        # The shader's smoothstep, sampled: a linear ramp between the two radii
-        # reads as a harder edge than osu! draws.
         for step in range(1, 8):
             t = step / 8.0
             eased = t * t * (3.0 - 2.0 * t)
@@ -1231,8 +1043,6 @@ class GameplayViewerView(QWidget):
         whole map can be on screen at once, its last object included (owner,
         2026-10-28). taiko-rs's lookahead is the same.
         """
-        # One map-wide reach, so a slow section anywhere puts the whole map in
-        # range; `_on_screen` and `_barlines` then skip it a block at a time.
         reach = self.osu_edge_x() / max(1e-6, self._slowest_velocity * self.px_per_beat)
         return self.current_time - reach, self.current_time + reach
 
@@ -1305,33 +1115,17 @@ class GameplayViewerView(QWidget):
                 continue
             if point.beat_length <= 0:
                 continue
-            # Same floor _beats_per_ms puts on beat length. An invisible-note
-            # gimmick authors 1e-9 here, and pairing an unclamped measure with a
-            # clamped velocity would ask the walk below for millions of lines.
             measure = max(1e-4, point.beat_length) * max(1, point.meter)
-            # The whole section's slowest, cached: slower only widens the walk.
             velocity = (
                 cached[index] if cached is not None
                 else self.slowest_velocity_in(point.time, min(section_end, end_ms)))
-            # How much time this section fits on screen. Generous by a factor of
-            # two: the hit position is not centered, so both sides need less
-            # than a full width, and over-reaching only ever costs a little walk.
             reach = width / max(1e-9, velocity * px_per_beat)
             window_start = max(start_ms, now - reach)
             window_end = min(end_ms, now + reach)
             if window_end < point.time or window_end < window_start or section_end <= window_start:
                 continue
-            # Not a budget -- exactly the measure lines this window holds, which
-            # is what stops a minutes-long section from being walked to its end.
-            # Measured against the window rather than the widget: `reach` is
-            # applied to both sides, so the walk spans two screens' worth of
-            # time and a width's worth of lines ran out halfway across it.
             remaining = int((window_end - window_start) / measure) + 2
-            # Jump straight to the first measure line on screen: a section is
-            # routinely minutes long and walking it from the point is not.
             step = 0 if point.time >= window_start else int((window_start - point.time) // measure)
-            # `velocity_at` as a forward cursor: the walk only moves forward,
-            # and a bisect per line was most of a frame on a barline wall.
             vi = max(0, bisect_right(velocity_times, point.time + step * measure) - 1)
             while remaining > 0:
                 remaining -= 1
@@ -1339,9 +1133,6 @@ class GameplayViewerView(QWidget):
                 if time_ms > window_end or time_ms >= section_end:
                     break
                 if time_ms >= window_start and not (step == 0 and point.omit_first_barline):
-                    # Each line's own velocity, matching x_for_time -- a green
-                    # line inside the section moves this one but not the ones
-                    # before it.
                     while vi < last_velocity and velocity_times[vi + 1] <= time_ms:
                         vi += 1
                     x = hit_x + (time_ms - now) * velocities[vi] * px_per_beat
@@ -1365,7 +1156,6 @@ class GameplayViewerView(QWidget):
                 continue
             yield from range(max(first, first_point), after)
 
-    # -- input ---------------------------------------------------------------
 
     def note_at(self, x: float, y: float):
         """The drawn note under (x, y), the nearest if circles overlap; None
@@ -1402,10 +1192,6 @@ class GameplayViewerView(QWidget):
 
         modifiers = event.modifiers() | QApplication.keyboardModifiers()
         if modifiers & Qt.ControlModifier:
-            # Swallowed, not acted on. This view exists to show the chart at
-            # the speed the *player* sees, which is the map's own scroll
-            # velocity -- rescaling it is a picture of something the game will
-            # never draw, so there is nothing here for Ctrl+wheel to mean.
             event.accept()
             return
 
@@ -1426,7 +1212,6 @@ class GameplayViewerView(QWidget):
             self.update()
         event.accept()
 
-    # -- paint ---------------------------------------------------------------
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
@@ -1441,17 +1226,10 @@ class GameplayViewerView(QWidget):
         normal_radius = self.height() * TAIKO_NOTE_SIZE / 2.0
         big_radius = normal_radius * TAIKO_STRONG_SCALE
 
-        # The kiai pulse is needed before anything is drawn -- the playfield
-        # itself lights up, not only the notes -- so it is computed here rather
-        # than in the flash pass at the bottom. kiai_bands is sorted by start,
-        # so bisect straight to the band the playhead could be in.
         band_index = bisect_right(self.kiai_bands, self.current_time, key=lambda band: band[0]) - 1
         beats = self._kiai_beats()
         pulse = kiai_flash(beats, self.kiai_bands, self.current_time)
 
-        # Off: nearly every draw here is an unscaled blit, which the hint only
-        # slows (`draw_pixmap_subpixel`); the few that scale go through
-        # `draw_stretched`, which turns it on for themselves.
         painter.setRenderHint(QPainter.SmoothPixmapTransform, False)
         self._draw_playfield(painter, center_y, normal_radius, big_radius, pulse)
 
@@ -1460,15 +1238,12 @@ class GameplayViewerView(QWidget):
         if self._autoplay_shown():
             self._draw_kiai_glow(painter, hit_x, center_y, band_index)
 
-        # A landed fake slider stands near the target fading for two thirds of
-        # a PreEmpt (`roll_fade`), seconds after its time has left the view.
         reach = self._max_extend_ms + (
             int(self._preempt_ms() * 2.0 / 3.0) if self._phantom_ends else 0.0)
         first = bisect_left(self.note_times, start_time - reach)
         after_last = bisect_right(self.note_times, end_time)
 
         painter.setRenderHint(QPainter.Antialiasing, False)
-        # The chart fades (fade_chart); the playfield drawn above does not.
         painter.setOpacity(self.chart_opacity)
         marker = self.skin.stretched(
             "taiko-barline",
@@ -1478,11 +1253,6 @@ class GameplayViewerView(QWidget):
         painter.setPen(self.barline_pen)
         top, bottom = round(center_y - big_radius * 1.2), round(center_y + big_radius * 1.2)
         last_bar = self._last_barline_ms()
-        # Without a skin every barline is the same column from `top` to
-        # `bottom`, so the layer is one row repeated: built here and drawn
-        # stretched in one blit. As a drawLine each, a translucent 1px column
-        # rasterises row by row -- 420 of mekurume [eclosion]'s wall were 5.9ms
-        # of an 8.2ms paint, the row 0.1ms, the same pixels.
         width = self.width()
         row = None if marker is not None else bytearray(width * 4)
         for time_ms, x in self._barlines(start_time, min(end_time, last_bar)):
@@ -1510,22 +1280,8 @@ class GameplayViewerView(QWidget):
             painter.setPen(self.hit_pen)
             painter.setBrush(Qt.NoBrush)
             painter.drawEllipse(QPointF(hit_x, center_y), normal_radius, normal_radius)
-        # osu!'s own order (ppy/osu HitObjectContainer.Compare): the earlier
-        # StartTime is on top, whatever the SV -- a shiny's note at T covers the
-        # fake sliders it carries at T+1..3. A tie puts a slider (and a gimmick
-        # spinner) over a circle, then goes to file order (the first on top).
-        # Barlines and
-        # the hit target are an
-        # underlay beneath all of it (TaikoPlayfield), drumrolls and spinners
-        # included -- they share the one container with the notes.
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setOpacity(self.chart_opacity)
-        # The time range spans the whole map once any note crawls, so drop
-        # what can't be on screen before the per-object drawing does.
-        # The slider-over-circle tie: owner, 2026-10-27; taiko-rs does the same.
-        # A spinner too when the map ships its own `spinner-warning`. Ranked
-        # once per edit: a key built per object per frame was 2.5ms of a
-        # 4500-object one.
         gimmick_spinner = self.skin.from_beatmap("spinner-warning")
         rank_key = (id(self.notes), len(self.notes), gimmick_spinner)
         if getattr(self, "_draw_rank_key", None) != rank_key:
@@ -1541,31 +1297,11 @@ class GameplayViewerView(QWidget):
         visible = [(i, self.notes[i]) for i in shown]
         self._draw_notes(painter, visible, center_y, normal_radius, big_radius)
 
-        # Second pass, so stacked objects compound: a note drawn on top of an
-        # earlier note's flash would wipe it, and stacking a fake slider on a
-        # note is exactly how a mapper makes that note read brighter.
-        #
-        # This pass *is* the shine. A shiny note is a stack of fake sliders
-        # under one note, and each of them takes its own kiai stamp here -- so
-        # the note above them reads brighter the deeper the stack, with no
-        # counting and no separate effect. It must not happen outside a chorus:
-        # a glow that is always on is not a pulse, it is just a differently
-        # coloured note, and it made every stack glow everywhere.
-        #
-        # Gated on the *playhead* alone. Arriving at a chorus lights up the
-        # whole screen, which is what it does in game -- so every visible
-        # object flashes, not only the ones whose own millisecond is inside
-        # the section. Notes were previously filtered by their own kiai state
-        # as well, which meant the section's first beat lit up a handful of
-        # notes and left the rest of the screen dark.
         if pulse > 0.0:
-            # The built-in stand-in for `taiko-bar-right-glow`: only drawn
-            # when the skin has no kiai state of its own for the lane, or the
-            # lane would be washed twice over.
             if self.plain_stage or not self.skin.has("taiko-bar-right-glow"):
                 playfield_alpha = round(PLAYFIELD_PULSE_ALPHA * pulse)
                 if playfield_alpha > 0:
-                    painter.setOpacity(1.0)  # the lane lights whatever the chart is doing
+                    painter.setOpacity(1.0)
                     painter.fillRect(self.rect(), QColor(255, 255, 255, playfield_alpha))
                     painter.setOpacity(self.chart_opacity)
             for _index, note in visible:
@@ -1573,28 +1309,14 @@ class GameplayViewerView(QWidget):
                     continue
                 end_time = self._note_end_time(note)
                 hit = self._has_been_hit(note)
-                # A circle that has been played is gone and has nothing to
-                # light. A slider always has something: its cap, which outlives
-                # its head -- a fake slider's included, since that passes
-                # straight through the hit position.
                 if hit and (not note.is_slider or end_time is not None):
                     continue
-                # Not a spinner: its art is not a CirclePiece, and the full
-                # drumroll-strength stamp it took lit the whole swell yellow on
-                # every beat of a chorus, which osu! does not do.
                 if note.is_spinner:
                     continue
                 x = self.x_for_time(note.time)
                 radius = big_radius if (note.is_finisher or note.is_spinner) else normal_radius
                 if not -radius <= x <= self.width() + radius:
                     continue
-                # A fake slider takes its own stamp like every other object --
-                # that *is* the shiny: a stack of them under one note, each
-                # stamping the same millisecond, so the note above reads
-                # brighter the deeper the pile with nothing counting it.
-                # Each object's own flash, ending at its own end, whole ms as
-                # stable keeps it: a circle's is its time, a fake slider's
-                # when its cap lands.
                 phantom = self._phantom_end_time(note)
                 end = end_time if end_time is not None else phantom
                 end = note.time + (int(end - note.time) if end is not None else 0)
@@ -1608,35 +1330,10 @@ class GameplayViewerView(QWidget):
                 colour = kiai_brighten(
                     (KAT_COLOR if note.is_kat else DON_COLOR) if note.is_circle else DRUMROLL_COLOR)
                 big = note.is_finisher or note.is_spinner
-                # A real roll past the target has lost its head, so only its
-                # cap lights from here on. The alpha is the one each flash
-                # started from (`kiai_flash`), not the note's now.
-                # A fake slider's head is gone once its cap lands.
                 if not hit and (phantom is None or self.current_time < phantom):
                     draw_kiai_flash(
                         painter, x, center_y, radius, note_pulse, 1.0, self.skin, big,
                         colour=colour)
-                # A roll's cap is part of the object and pulses with it. Its own
-                # shape and its own anchor, or the light lands on the track
-                # rather than on the cap -- see draw_note_light.
-                #
-                # **Only where the cap can be seen.** The head is drawn last and
-                # covers it, so on a roll with no track to speak of the cap sits
-                # behind the head, and lighting it puts a second stamp on the
-                # head's right half and nowhere else -- which reads as a note
-                # lit down one side. Once the head is gone the cap is all there
-                # is, so then it lights on its own.
-                #
-                # The track flashes too: stable's copy is head, track and cap.
-                # Where each is drawn: a real roll's track runs right to its
-                # end and the cap butts on there; a fake slider's track runs
-                # right by its length and its cap sits that far *left*
-                # (`_draw_fake_slider_parts`).
-                #
-                # Stable copies each piece at its alpha then, so a fake
-                # slider's track and cap light only as much as they are drawn
-                # (`fake_roll_fade`): a -800 whose body has faded flashed a
-                # thousand pixels of light out of nothing.
                 if note.is_slider:
                     if end_time is not None:
                         span = end_time - note.time
@@ -1662,7 +1359,6 @@ class GameplayViewerView(QWidget):
                         )
         painter.setOpacity(1.0)
         if self._autoplay_shown():
-            # Over the notes: a roll passing the target slides under the drum.
             self._draw_input_drum(painter, center_y)
         self._draw_flashlight(painter)
         self._draw_past_osu_edge(painter)
@@ -1687,10 +1383,8 @@ class GameplayViewerView(QWidget):
             painter.drawEllipse(QPointF(hit_x, center_y), big_radius, big_radius)
         painter.setOpacity(previous)
 
-    # -- autoplay ------------------------------------------------------------
 
     def _autoplay_shown(self) -> bool:
-        # Never on song select's bare stage (owner, 2026-10-10).
         return self.autoplay is not None and not self.plain_stage
 
     def _half_alpha(self, half: int) -> float:
@@ -1819,12 +1513,9 @@ class GameplayViewerView(QWidget):
         whole span in place. Neither is ever "hit" in this sense.
         """
         if note.is_slider and abs(note.length or 0.0) <= 0.1 and self._note_end_time(note) is not None:
-            # A +0.0001 goes at the target like a circle (Lunatic Rough
-            # Party!!'s first object; owner, 2026-10-28, stable).
             return self.current_time >= note.time
         if note.is_spinner or (note.is_slider and self._note_end_time(note) is not None):
             return False
-        # A fake slider's head goes when its *cap* lands, which is behind it.
         phantom = self._phantom_end_time(note)
         return self.current_time >= (note.time if phantom is None else phantom)
 
@@ -1852,8 +1543,6 @@ class GameplayViewerView(QWidget):
             self._pop_up_layer_generation, self._pop_up_layers = generation, {}
         layers, kept = self._pop_up_layers, {}
         run: list = []
-        # A fake slider past its time has no head, so with a see-through body
-        # it draws nothing -- and must not end a run (`_draw_fake_slider`).
         inert = {big: self._fake_slider_body_blank(big_radius if big else normal_radius, big)
                  for big in (False, True)}
 
@@ -1865,13 +1554,9 @@ class GameplayViewerView(QWidget):
             if layer is None:
                 spans = [statics[note.uid] for note in run]
                 pad = 3.0 * big_radius
-                # Heads only when the track and cap are see-through: the cap
-                # reaches `width` left and the track as far right, and a
-                # layer that wide is a blit of the whole lane for nothing.
                 body = 0.0 if inert[False] and inert[True] else 1.0
                 left = max(0, math.floor(min(x - width * body for x, width, _lead in spans) - pad))
                 right = min(self.width(), math.ceil(max(x + width * body for x, width, _lead in spans) + pad))
-                # The heads' own band, likewise: a circle is its diameter tall.
                 top = max(0, math.floor(center_y - big_radius - 2)) if not body else 0
                 bottom = min(self.height(), math.ceil(center_y + big_radius + 2)) if not body else self.height()
                 pixmap = QPixmap(max(1, right - left), max(1, bottom - top))
@@ -1880,7 +1565,7 @@ class GameplayViewerView(QWidget):
                 layer_painter.setRenderHint(QPainter.Antialiasing, True)
                 layer_painter.setRenderHint(QPainter.SmoothPixmapTransform, False)
                 layer_painter.setOpacity(painter.opacity())
-                layer_painter.translate(-left, -top)  # whole pixels: the sub-pixel phases survive
+                layer_painter.translate(-left, -top)
                 for note in run:
                     self._draw_note(layer_painter, note, center_y, normal_radius, big_radius)
                 layer_painter.end()
@@ -1908,29 +1593,22 @@ class GameplayViewerView(QWidget):
             flush()
             self._draw_note(painter, note, center_y, normal_radius, big_radius)
         flush()
-        self._pop_up_layers = kept  # only what this frame used: bounded by the screen
+        self._pop_up_layers = kept
 
     def _draw_note(self, painter, note, center_y, normal_radius, big_radius) -> None:
         if note.is_nan_slider:
-            return  # osu! draws nothing for it
+            return
         x = self.x_for_time(note.time)
         radius = big_radius if (note.is_finisher or note.is_spinner) else normal_radius
         end_time = self._note_end_time(note)
-        # A slider or spinner body travels with its *head*: it is one object at
-        # one speed, not a series of points each reading its own timing.
         end_x = (
             x + (end_time - note.time) * self.velocity_at(note.time) * self.px_per_beat
             if end_time is not None and end_time > note.time
             else x
         )
-        # A fake slider is drawn forward of its head and outlives it, so
-        # neither this cull nor the hit test below describes it. It does both
-        # for itself.
         if note.is_slider and end_time is None:
             self._draw_fake_slider(painter, note, x, center_y, radius)
             return
-        # The time-range slice is bounded by the slowest section in the map, so
-        # a fast one lands objects well off either edge; drop those here.
         if end_x + radius < 0 or x - radius > self.width():
             return
 
@@ -1940,8 +1618,6 @@ class GameplayViewerView(QWidget):
                 return
             painter.save()
             painter.setOpacity(painter.opacity() * fade)
-            # The spinner gimmick: the map's own `spinner-warning`, over the
-            # user's skin, as a small note -- which goes at the target like one.
             warning = (
                 self.skin.scaled("spinner-warning", round(normal_radius * 2))
                 if self.skin.from_beatmap("spinner-warning") else None)
@@ -1967,9 +1643,6 @@ class GameplayViewerView(QWidget):
         if note.is_slider:
             if self._has_been_hit(note):
                 return
-            # The ticks still to come, at the head's speed like the body: one
-            # reaching the target is played, the way a circle is. Each is
-            # (x, tint): see `tick_tint`.
             red = active_uninherited_at(self.beat_points, note.time)
             ticks = [
                 (x + (time_ms - note.time) * self.velocity_at(note.time) * self.px_per_beat,
@@ -1978,8 +1651,6 @@ class GameplayViewerView(QWidget):
                     note, self.beat_points, self.timing_points, self.slider_multiplier)
                 if time_ms > self.current_time
             ]
-            # Body, cap and ticks fade as stable's do (`roll_fade`); the head
-            # is a circle that is simply gone at the roll's end.
             body = roll_fade(end_time, self._preempt_ms(), self.current_time)
             head = self.current_time < end_time
             if body <= 0.0 and not head:
@@ -2031,8 +1702,6 @@ class GameplayViewerView(QWidget):
             return
         width, height = self.width(), self.height()
         skin = self.skin
-        # `taiko-slider` (the scrolling background) is not drawn: owner's call,
-        # 2026-10-07 -- the bar is the lane. Without a bar, the built-in lane.
         bar = skin.stretched("taiko-bar-right", width, height)
         if bar is None:
             painter.fillRect(
@@ -2043,7 +1712,6 @@ class GameplayViewerView(QWidget):
 
         painter.drawPixmap(QPointF(0.0, 0.0), bar)
         if pulse > 0.0:
-            # Pulses with the notes: `pulse` is the same per-beat flash.
             glow = skin.stretched("taiko-bar-right-glow", width, height)
             if glow is not None:
                 opacity = painter.opacity()
@@ -2142,8 +1810,6 @@ class GameplayViewerView(QWidget):
         body_end = max(end_x, x)
         if body_end > x:
             draw_stretched(
-                # On whole rows, as the cap's unscaled blit is: filtered at a
-                # half-pixel y the track ended a row short of its cap.
                 painter, QRectF(x, round(center_y - track / 2.0), body_end - x, track), middle)
         tail = self.skin.scaled("taiko-roll-end", cap, self.slider_brush)
         if tail is not None:
@@ -2152,11 +1818,6 @@ class GameplayViewerView(QWidget):
         painter.restore()
         if not head:
             return True
-        # `big` matters here as much as it does for a finisher note: a big
-        # drumroll's head is `taikobigcircle`, which skinners redraw rather
-        # than scale up -- some are a different shape, some carry a second ring
-        # the small one does not have. Scaling `taikohitcircle` to the finisher
-        # diameter drew the wrong artwork at the right size.
         draw_note_sprite(
             painter, self.slider_brush, self.note_pen, x, center_y, radius,
             self.skin, big=big)
@@ -2203,8 +1864,6 @@ class GameplayViewerView(QWidget):
             opacity = fake_roll_fade(note.time, lands, self._preempt_ms(), self.current_time)
             if landed and opacity <= 0.0 and self.current_time > note.time:
                 return
-            # Headless, with see-through track and cap (Kikuo - Gakkou o
-            # Yasunda Hi no Koto's 345 a frame): there is nothing left to draw.
             if (landed or self.current_time >= note.time) and self._fake_slider_body_blank(radius, note.is_finisher):
                 return
             x += fake_slider_freeze(
@@ -2231,7 +1890,7 @@ class GameplayViewerView(QWidget):
                id(self._phantom_ends), id(self._velocities))
         if getattr(self, "_screen_spans_key", None) != key:
             spans = []
-            fade_out = int(self._preempt_ms() * 2.0 / 3.0)  # `roll_fade`'s
+            fade_out = int(self._preempt_ms() * 2.0 / 3.0)
             for note in self.notes:
                 inverse = 1.0 / max(1e-12, self.velocity_at(note.time))
                 end = self._end_times.get(note.uid)
@@ -2240,9 +1899,6 @@ class GameplayViewerView(QWidget):
                          else note.time + abs(phantom - note.time) if phantom is not None
                          else note.time)
                 lead = float("-inf")
-                # A played circle is gone (`_has_been_hit`), a fake slider's
-                # track once faded or popped; a stopped note at 1E+15ms would
-                # otherwise be "on screen" for the rest of the map.
                 gone = float("inf")
                 if phantom is not None:
                     gone = max(note.time, phantom + fade_out)
@@ -2279,16 +1935,13 @@ class GameplayViewerView(QWidget):
         with a crawling one anywhere it holds the whole map, and drawing each
         just to cull it cost a frame."""
         if first >= after_last:
-            return []  # also before any map: no end-time tables yet
+            return []
         ppb = self.px_per_beat
         hit = self._hit_x()
         ahead = (self.width() - hit + radius) / ppb
         behind = (hit + radius) / ppb
         now = self.current_time
         spans = self._screen_spans()
-        # A whole block out of reach is skipped: one crawling note anywhere
-        # sizes the range for the whole map, and testing every note in it was
-        # a millisecond a frame on senpai, notice me! [w]'s 3143.
         reach_ahead, reach_behind = max(0.0, ahead), max(0.0, behind)
         shown: list[int] = []
         for block in range(first // NOTE_BLOCK, (after_last - 1) // NOTE_BLOCK + 1):
@@ -2297,10 +1950,6 @@ class GameplayViewerView(QWidget):
                     or (now < lo_scroll - reach_ahead * slowest and now < lo_pop)
                     or (not open_ended and now > hi_trail + reach_behind * slowest)):
                 continue
-            # A fake slider's track also reaches left of its head, by as much.
-            # A pop-up stands still near its time whatever its speed.
-            # A fake slider stands still near the target once its cap has
-            # landed (`fake_slider_freeze`), wherever its own scroll would put it.
             shown.extend(
                 i for i in range(max(first, block * NOTE_BLOCK), min(after_last, (block + 1) * NOTE_BLOCK))
                 for time, trail, inverse, lead, gone in (spans[i],)
@@ -2356,7 +2005,7 @@ class GameplayViewerView(QWidget):
         statics = self._pop_up_statics()
         static = statics[note.uid] if note.uid in statics else (
             self._pop_up_static(note) if note.is_slider and note.length is not None and note.length < 0
-            else None)  # not one of the view's own notes
+            else None)
         if static is None:
             return None
         x, width, lead = static
@@ -2379,15 +2028,9 @@ class GameplayViewerView(QWidget):
         return self._pop_up_cache
 
     def _pop_up_static(self, note) -> tuple[float, float, float] | None:
-        # ponytail: "too fast" is crossing the view within a 60Hz frame; refine
-        # if a map shows a middle case.
         speed = self.velocity_at(note.time) * self.px_per_beat
         if self.width() >= 16.0 * speed:
             return None
-        # One whose cap lands under a ms ahead of its head scrolls in and goes
-        # at the target however fast it is: Lunatic Rough Party!!'s -1s at
-        # 100x on a 500ms line (owner, 2026-10-28, stable). Worked out with
-        # osu!'s clamped beat and SV, as taiko-rs's `fake_fades` is.
         beat = min(60000.0, max(6.0, active_uninherited_at(self.beat_points, note.time).beat_length))
         sv = min(10.0, max(0.1, sv_at(self.timing_points, note.time)))
         if duration_for_slider_length(abs(note.length) * (note.slides or 1), beat, sv, self.slider_multiplier) < 1.0:
@@ -2410,8 +2053,6 @@ class GameplayViewerView(QWidget):
                 draw_stretched(
                     painter, QRectF(x, round(center_y - height / 2.0), width, height), track)
             else:
-                # No skin: the same track in the drumroll colour, since the
-                # built-in lane has no art of its own.
                 painter.setPen(Qt.NoPen)
                 painter.setBrush(self.slider_brush)
                 painter.drawRect(QRectF(x, center_y - radius, width, radius * 2))
@@ -2420,20 +2061,14 @@ class GameplayViewerView(QWidget):
         if tail is not None:
             draw_pixmap_subpixel(painter, tail, x - width, center_y - tail.height() / 2.0)
         else:
-            # Without a skin there is no cap art, so the stand-in is the
-            # drumroll colour in the shape a built-in drumroll ends in: a disc.
             painter.setPen(self.note_pen)
             painter.setBrush(self.slider_brush)
             painter.drawEllipse(
                 QPointF(x - width + radius / 2.0, center_y), radius, radius)
         if opacity < 1.0:
             painter.restore()
-        # The head is gone once the cap reaches the target (a skin gimmick
-        # hides the cap). A pop-up never gets here past its time.
         if landed or self.current_time >= note.time:
             return
-        # Last, so it sits on the near end of its own track the way a real
-        # roll's head does.
         draw_note_sprite(
             painter, self.slider_brush, self.note_pen, x, center_y, radius,
             self.skin, big=note.is_finisher,

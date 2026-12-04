@@ -40,12 +40,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import QPoint, QPointF, Qt  # noqa: E402
-from PySide6.QtGui import QWheelEvent  # noqa: E402
-from PySide6.QtMultimedia import QMediaPlayer  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtGui import QWheelEvent
+from PySide6.QtMultimedia import QMediaPlayer
+from PySide6.QtWidgets import QApplication
 
-from ui import gui  # noqa: E402
+from ui import gui
 
 FRAME_MS = 1000.0 / 120.0
 
@@ -60,9 +60,6 @@ def main() -> None:
         at = args.index("--seconds")
         seconds = float(args[at + 1])
         del args[at:at + 2]
-    # The speed buttons' rate (owner, 2026-10-09: "when I play while at
-    # slowdown, it frozen"): the time-stretched path is a different engine
-    # path from 1.0x, and a run at 1.0x measures none of it.
     rate = 1.0
     if "--rate" in args:
         at = args.index("--rate")
@@ -82,7 +79,7 @@ def main() -> None:
     window.resize(1920, 1080)
     window.show()
     window._load_map_path(path, refresh_difficulties=True)
-    pump(app, 1.5)  # decode
+    pump(app, 1.5)
     if rate != 1.0:
         window._choose_speed(rate)
         pump(app, 0.3)
@@ -90,7 +87,6 @@ def main() -> None:
     if "--editor" in sys.argv:
         window._show_page(gui.PAGE_EDITOR)
         if not any(f.view_type == "chart" for f in window._editor_views):
-            # Saved layouts can leave a difficulty with none; the run needs one.
             window._add_editor_view("chart", window.state.source_path)
         target = next(f for f in window._editor_views if f.view_type == "chart").chart_view
         pump(app, 0.3)
@@ -99,14 +95,10 @@ def main() -> None:
         target = window._gimmick_views[0].chart_view
         pump(app, 0.5)
 
-    # (wall ms, work ms, broadcast, a seek parked in the engine, cause)
     frames: list[tuple[float, float, float, bool, str]] = []
     original_render = window._render_gameplay_frame
     engine = window.player._engine
 
-    # Which report the source clock is built on, for blaming a frozen frame.
-    # Hooked in front of the window's own slot so the echo queue is read as
-    # that report found it.
     source = {"stale": False}
     original_report = window._player_position_changed
 
@@ -116,8 +108,6 @@ def main() -> None:
         before = window.latest_audio_position
         original_report(position)
         if window.latest_audio_position != before or stale:
-            # Adopted while a seek was still unechoed: it was sent before the
-            # engine had seen that seek, so it is the position being left.
             source["stale"] = stale
 
     window.player.positionChanged.disconnect()
@@ -130,7 +120,7 @@ def main() -> None:
             return "stale"
         sink = engine._sink
         if sink is not None and sink.processedUSecs() == 0:
-            return "cold"  # a fresh sink whose play cursor has not moved yet
+            return "cold"
         return "other"
 
     def render_hook() -> None:
@@ -138,7 +128,7 @@ def main() -> None:
         began = time.perf_counter()
         original_render()
         if window._next_frame_due_ns == due:
-            return  # a timer tick that was not a frame
+            return
         frames.append((began * 1000.0, (time.perf_counter() - began) * 1000.0,
                        window._last_broadcast_position,
                        getattr(engine, "_pending_seek_ms", None) is not None,
@@ -156,15 +146,9 @@ def main() -> None:
         seek_costs.append((time.perf_counter() - began) * 1000.0)
 
     window.seek_audio = seek_hook
-    # Views connected their seek_requested to the bound method before this
-    # swap, and a stored bound-method connection is not redirected by replacing
-    # the attribute (tests/test_window_lifecycle.py). Reconnect the timeline.
     target.seek_requested.disconnect()
     target.seek_requested.connect(seek_hook)
 
-    # --from MS: start somewhere heavy, so a no-wheel run and a wheel run cover
-    # the same content -- from the first note, a fast wheel run reaches 30s in
-    # and a baseline plays three seconds of intro, which compares two places.
     start = start_at if start_at is not None else float(window.state.document.hit_objects[0].time)
     print(f"map: {path.name}   from {start:.0f}ms   {seconds:.1f}s per run   "
           f"{'paused' if paused else 'playing'}   {type(target).__name__}")
@@ -184,13 +168,11 @@ def main() -> None:
         seek_costs.clear()
         if not paused:
             window.toggle_playback()
-        pump(app, 0.5)  # past the sink's own startup
+        pump(app, 0.5)
         frames.clear()
         seek_costs.clear()
         profiler = None
         if "--profile" in sys.argv and interval == intervals[-1]:
-            # The last (fastest) run only: where the main thread's time goes
-            # while the wheel is spinning.
             import cProfile
             profiler = cProfile.Profile()
             profiler.enable()
@@ -345,8 +327,6 @@ def report(name: str, frames, seek_costs) -> None:
     gaps = [b[0] - a[0] for a, b in zip(frames, frames[1:])]
     work = [f[1] for f in frames]
     steps = [(b[2] - a[2], b[3], b[4]) for a, b in zip(frames, frames[1:])]
-    # A backward notch steps the playhead back on purpose; only a backward
-    # step no notch asked for is a snap to a stale report.
     backward = [s for s, _parked, _cause in steps if s < 0]
     frozen = [parked for s, parked, _cause in steps if s == 0]
     causes = [c for s, _parked, c in steps if s == 0]

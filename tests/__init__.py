@@ -36,9 +36,6 @@ _real = QSettings(_settings.ORGANIZATION_NAME, _settings.APPLICATION_NAME)
 _copy = QSettings(_PATH, QSettings.IniFormat)
 for _key in _real.allKeys():
     _copy.setValue(_key, _real.value(_key))
-# Except the theme: the colours the tests assert are the literals in the code,
-# exactly as written -- which no user-facing theme is any more, since the
-# default's ground became #1f1e33. theme.py reads this copy once, at import.
 _copy.setValue("appearance/theme", "as-written")
 _copy.sync()
 del _real, _copy

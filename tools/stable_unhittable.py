@@ -17,15 +17,15 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication
 
-from chart.stable_window import unhittable_circles  # noqa: E402
-from osu_io.parser import parse_osu  # noqa: E402
-from ui.gameplay_view import GameplayViewerView  # noqa: E402
+from chart.stable_window import unhittable_circles
+from osu_io.parser import parse_osu
+from ui.gameplay_view import GameplayViewerView
 
 
 def main() -> None:
-    app = QApplication.instance() or QApplication([])  # noqa: F841
+    app = QApplication.instance() or QApplication([])
     view = GameplayViewerView()
     view.load_document(parse_osu(Path(sys.argv[1])))
     notes = view.notes

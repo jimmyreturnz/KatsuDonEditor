@@ -7,8 +7,6 @@ from __future__ import annotations
 
 from model.commands import Command, EditTarget
 
-# The old stacks were unbounded and held a full copy of every note position per
-# entry. security_utils defines this constant and nothing imported it.
 MAX_UNDO_STATES = 50
 
 
@@ -17,12 +15,9 @@ class History:
         self.limit = limit
         self.undo_stack: list[Command] = []
         self.redo_stack: list[Command] = []
-        # Replaces commit_revision. Bumped on every change so the preview cache
-        # key goes stale.
         self.revision = 0
         self.saved_revision = 0
 
-    # -- state -------------------------------------------------------------
 
     @property
     def dirty(self) -> bool:
@@ -51,7 +46,6 @@ class History:
         """
         self.revision += 1
 
-    # -- mutation ----------------------------------------------------------
 
     def push(self, command: Command, target: EditTarget, *, allow_merge: bool = False) -> None:
         """Apply `command` and record it.

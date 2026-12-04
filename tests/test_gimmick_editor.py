@@ -63,8 +63,6 @@ class _StubDialog:
 
     action = CANCEL
     constructed = 0
-    # Which timing reference the dialog "chose"; None means the open document,
-    # which is what every test that does not care about the reference wants.
     reference = None
     offered: list = []
 
@@ -426,7 +424,6 @@ class ViewReorderTests(_GimmickFixture, unittest.TestCase):
         self.assertFalse(frames[1].dimmed)
 
     def test_the_gameplay_preview_never_fades(self):
-        # Owner, 2026-10-09: it shows the result of an edit made elsewhere.
         frame = gui.EditorViewFrame("gameplay", "x")
         frame.set_dimmed(True)
         self.assertFalse(frame.dimmed)
@@ -534,9 +531,6 @@ class DialogWheelIsolationTests(_GimmickFixture, unittest.TestCase):
     def setUp(self) -> None:
         super().setUp()
         self._enter(gui.GimmickEntryDialog.USE_CURRENT)
-        # Shown, because `_page_wheel_target` only claims a wheel while the
-        # gimmick page is current -- without this the routing below is never
-        # exercised and the wheel only worked by reaching the layer directly.
         self.window._show_page(gui.PAGE_GIMMICK)
         self.layer = self.window._gimmick_views[0].chart_view
 
@@ -602,22 +596,13 @@ class ScrollBarWheelTests(_GimmickFixture, unittest.TestCase):
     def setUp(self) -> None:
         super().setUp()
         self._enter(gui.GimmickEntryDialog.USE_CURRENT)
-        # The page has to be *shown*: an unshown scroll area is never laid out,
-        # so its bar has no range -- and `_page_wheel_target` only claims a
-        # wheel while the gimmick page is current, so without this the "a layer
-        # still seeks" test below would pass for the wrong reason.
         self.window._show_page(gui.PAGE_GIMMICK)
-        # Short enough that the bands cannot all fit: the whole point is the
-        # scrollbar, and there is none on a window tall enough to show them.
         self.window.resize(1200, 480)
         for _ in range(8):
             QApplication.processEvents()
         self.scroll = self.window.gimmick_scroll
         self.bar = self.scroll.verticalScrollBar()
         self.layer = self.window._gimmick_views[0].chart_view
-        # The window cannot be made shorter than its minimum, and since the
-        # bands went edge to edge all seven fit inside it -- so the scroll
-        # area is held short instead. The scrollbar is what this class is about.
         self.scroll.setMaximumHeight(300)
         for _ in range(8):
             QApplication.processEvents()
@@ -718,7 +703,6 @@ class GimmickEntryTests(_GimmickFixture, unittest.TestCase):
         self.assertTrue(target.is_file())
         copy = parse_osu(target)
         self.assertEqual(copy.version, "Oni [Gimmick]")
-        # A copy, not a new chart: every hit object comes along.
         original = parse_osu(self.path)
         self.assertEqual(
             [note.to_line("") for note in copy.hit_objects],
@@ -744,11 +728,9 @@ class GimmickEntryTests(_GimmickFixture, unittest.TestCase):
         self.assertEqual(_StubDialog.constructed, 1)
         self.assertTrue(self.index_path.is_file())
 
-        # Second entry: the answer is already on disk.
         self.assertTrue(self._enter(gui.GimmickEntryDialog.CREATE))
         self.assertEqual(_StubDialog.constructed, 1)
 
-        # ...and it survives a restart, since it is read from the index file.
         reloaded = gui.load_index(self.index_path)
         self.assertEqual(
             reloaded[gui.index_key(self.path)].target, gui.gimmick_path_for(self.path)
@@ -838,8 +820,6 @@ class GimmickLayerTests(_GimmickFixture, unittest.TestCase):
         chart, fake_slider, barline = (
             frame.chart_view for frame in self.window._gimmick_views[:3]
         )
-        # The fixture has 8 objects, exactly one of them a fake slider, so this
-        # cannot pass by showing nothing.
         self.assertEqual(len(chart.notes), 7, "the normal chart layer shows regular notes")
         self.assertFalse(
             any(gui.MainWindow.is_fake_slider(n) for n in chart.notes),
@@ -948,8 +928,6 @@ class GimmickPlacementTests(_GimmickFixture, unittest.TestCase):
         self.window._place_gimmick("fake_slider", "don", 10000)
         offset = self.window._gimmick_config("fake_slider").fake_slider_offset_ms
         fake_slider_layer = self.window._gimmick_views[1].chart_view
-        # The layer shows fake sliders, so it is the slider at the offset that
-        # appears here -- the hittable note on the snap belongs to layer 1.
         self.assertIn(10000 + offset, [note.time for note in fake_slider_layer.notes])
 
     def test_the_red_line_tool_takes_the_placement_offset(self):
@@ -960,7 +938,6 @@ class GimmickPlacementTests(_GimmickFixture, unittest.TestCase):
 
     def test_placement_snaps_to_the_base_grid(self):
         self.window._place_gimmick("barline", "don", 10037)
-        # 180 BPM from 0 at 1/4 -> 83.33ms snaps; the cluster centres on one.
         centre = next(p for p in self.document.timing_points if p.bpm == 60000.0)
         self.assertNotEqual(centre.time, 10037)
 
@@ -973,8 +950,6 @@ class SVRestoreOnPlacementTests(_GimmickFixture, unittest.TestCase):
         self.document = self.state.document
 
     def test_an_sv_in_force_is_handed_back_after_the_cluster(self):
-        # After the fixture's last uninherited point (6000), or that point
-        # would cancel this SV before the placement ever sees it.
         self.document.timing_points.append(gui.TimingPoint.inherited_at(8000, 1.6))
         self.document.timing_points.sort(key=lambda p: p.time)
 
@@ -987,8 +962,6 @@ class SVRestoreOnPlacementTests(_GimmickFixture, unittest.TestCase):
     def test_the_restored_green_line_sorts_after_the_red_one(self):
         """osu! resolves a shared timestamp by file order, so the green line
         has to come second or the red one wins and SV stays at 1.0x."""
-        # After the fixture's last uninherited point (6000), or that point
-        # would cancel this SV before the placement ever sees it.
         self.document.timing_points.append(gui.TimingPoint.inherited_at(8000, 1.6))
         self.document.timing_points.sort(key=lambda p: p.time)
 
@@ -1034,8 +1007,6 @@ class GimmickToolTests(_GimmickFixture, unittest.TestCase):
              "sv_barline", "kiai_sound"],
         )
         self.assertEqual(
-            # Kiai left for the Kiai and Sound Volume layer, which is where a
-            # section that every layer is read against belongs.
             list(self.window.gimmick_tool_buttons["fake_slider"]),
             ["select", "regular", "don", "kat", "finisher", "shiny", "multi", "function", "convert"],
         )
@@ -1080,8 +1051,6 @@ class GimmickToolTests(_GimmickFixture, unittest.TestCase):
         self.assertEqual(by_layer["fake_slider"], "select", "other layers are untouched")
 
     def test_clicking_a_layer_shows_that_layer_s_toolbox(self):
-        # A child of a hidden page reports isVisible() False whatever its own
-        # flag says, so the page has to be up for this to mean anything.
         self.window._show_page(gui.PAGE_GIMMICK)
         for frame in self.window._gimmick_views:
             view = getattr(frame, "chart_view", None) or frame.sv_view
@@ -1098,13 +1067,10 @@ class GimmickToolTests(_GimmickFixture, unittest.TestCase):
         notes_before = len(document.hit_objects)
 
         self.window._place_gimmick("fake_slider", "don", 10000)
-        # A note on the snap plus the fake slider one offset later, and the two
-        # lines that squash it.
         self.assertEqual(len(document.hit_objects), notes_before + 2)
         self.assertEqual(reds(), points_before + 2)
 
         self.window._place_gimmick("barline", "don", 10400)
-        # One note, but two red lines: the bars are the structure here.
         self.assertEqual(len(document.hit_objects), notes_before + 3)
         self.assertEqual(reds(), points_before + 4)
 
@@ -1181,16 +1147,9 @@ class GimmickPageChromeTests(_GimmickFixture, unittest.TestCase):
             yield getattr(frame, "chart_view", None) or frame.sv_view
 
     def test_every_layer_fits_its_band(self):
-        # The band is the view's height; each frame adds its own chrome row on
-        # top, so the screen budget is measured on the frames' size hints.
         heights = [frame.sizeHint().height() for frame in self.window._gimmick_views]
         self.assertEqual(len(heights), len(gui.MainWindow.GIMMICK_LAYERS))
-        # The page's View size (2026-10-09), which a saved setting can move off 88.
         self.assertTrue(all(v.height() == self.window.gimmick_view_height_spin.value() for v in self._views()))
-        # Per band rather than a total: the stack grows a row whenever a
-        # layer is added, and what must not grow is any one band's share of
-        # the screen -- 150px keeps the whole stack plus the strip and tool
-        # row inside a normal window.
         self.assertLessEqual(sum(heights), 150 * len(heights))
 
     def test_the_page_has_its_own_timeline_bar(self):
@@ -1250,7 +1209,7 @@ class GimmickPageChromeTests(_GimmickFixture, unittest.TestCase):
         chrome is taken out, so it spilled past the edges."""
         view = self.window._gimmick_views[0].chart_view
         view.resize(800, 90)
-        view.grab()  # paints; must not raise
+        view.grab()
         self.assertLessEqual(
             min(31.0, view.height() * 0.22) * common.TAIKO_STRONG_SCALE * 2, view.height(),
         )
@@ -1320,8 +1279,6 @@ class GimmickSVLayerTests(_GimmickFixture, unittest.TestCase):
             self.document.timing_points.append(gui.TimingPoint.inherited_at(time_ms, 0.5))
         self.window._refresh_gimmick_views()
 
-        # 0 is 500ms/beat, 6000 is 400ms/beat -- the BPM is not a criterion.
-        # 4000 is the orphan green line, which this layer also holds.
         self.assertEqual(self._shown("sv_barline"), [0, 4000, 6000])
 
     def test_a_gimmick_layer_draws_a_stacked_line_green_not_yellow(self):
@@ -1398,14 +1355,10 @@ class GimmickRedLineTests(_GimmickFixture, unittest.TestCase):
         While ownership meant "no hit object here", that made the one line the
         layer exists to edit the one line it could not touch -- visible, not
         right-clickable, removable only by undo."""
-        # Mirrored, so the line under test has a neighbour on either side.
         self.window.gimmick_configs["barline"] = dataclasses.replace(
             self.window._gimmick_config("barline"), mirror_don_lines=True)
         self.window._place_gimmick("barline", "don", 10000)
         self.barline.resize(600, self.window.GIMMICK_LAYER_HEIGHT)
-        # Zoomed to where the structure is actually worked on: its three lines
-        # are one millisecond apart, and _visible_timing_points draws at most
-        # one per pixel column, so at chart zoom they are deliberately one line.
         self.barline.window_ms = 40.0
         self.barline.current_time = 10000.0
 
@@ -1447,9 +1400,6 @@ class GimmickRedLineTests(_GimmickFixture, unittest.TestCase):
         self.assertFalse(self.chart.timing_edit_enabled)
         self.assertTrue(self.fake.show_timing_lines)
         self.assertTrue(self.fake.timing_edit_enabled)
-        # The normal chart shows every red line; the fake slider layer shows
-        # only the ones on its own objects, so the fixture's line at 0 -- which
-        # is on no object at all -- reaches one and not the other.
         self.assertEqual(self._lines(self.chart, 0), {0: True})
         self.assertEqual(self._lines(self.fake, 0), {})
         self.assertTrue(self.barline.timing_edit_enabled, "layer 3 is where they are edited")
@@ -1744,7 +1694,6 @@ class GimmickInteractionTests(_GimmickFixture, unittest.TestCase):
         """All of it is bars, so all of it goes -- except the note underneath,
         which the bars were drawn around. See the fake slider case above."""
         self.window._place_gimmick("barline", "kat", 10000)
-        # On one of its restore bars, not its centre: they are the same pixel.
         self._right_click(self.window._gimmick_views[2].chart_view, 9995)
 
         self.assertEqual(self._red_times(9990, 10010), [])
@@ -1783,8 +1732,6 @@ class GimmickInteractionTests(_GimmickFixture, unittest.TestCase):
         layer.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Backspace, Qt.NoModifier))
 
         self.assertEqual(self._red_times(9990, 10010), [])
-        # The fake slider *was* what the click selected, so it goes; the note
-        # beside it was only pulled in by the structure walk, so it stays.
         self.assertEqual(
             [n for n in self.document.hit_objects
              if 9990 <= n.time <= 10010 and gui.MainWindow.is_fake_slider(n)], [],
@@ -1912,7 +1859,6 @@ class GimmickFunctionTests(_GimmickFixture, unittest.TestCase):
             for f in self.window._gimmick_views if hasattr(f, "sv_view")
         }
 
-    # -- SV layers ---------------------------------------------------------
 
     def test_generate_lands_only_on_the_layer_s_own_objects(self):
         """The fixture has regular objects at 1000-5000 and a fake slider at
@@ -1957,7 +1903,6 @@ class GimmickFunctionTests(_GimmickFixture, unittest.TestCase):
         layer.point_delete_requested.emit(added.uid)
         self.assertEqual(len(self.document.timing_points), before, "and deleted again")
 
-    # -- barline function --------------------------------------------------
 
     def test_the_barline_layer_has_a_function_tool(self):
         self.assertIn("function", self.window.gimmick_tool_buttons["barline"])
@@ -1969,8 +1914,6 @@ class GimmickFunctionTests(_GimmickFixture, unittest.TestCase):
         with patch.object(gui, "BarlineFunctionDialog", _StubBarlineFunctionDialog):
             self.window._generate_barlines(self.state.source_path, 10000, 10003)
 
-        # Two points per millisecond now: the red line, and a green one
-        # restating the SV it would otherwise have reset to 1.0x.
         self.assertEqual(len(self.document.timing_points), before + 8)
         for at in (10000, 10001, 10002, 10003):
             written = [p for p in self.document.timing_points if p.time == at]
@@ -2018,12 +1961,10 @@ class GimmickFunctionTests(_GimmickFixture, unittest.TestCase):
 
     def test_generation_skips_a_millisecond_that_already_has_a_red_line(self):
         _StubBarlineFunctionDialog.accepted = True
-        _StubBarlineFunctionDialog.result = [0, 1, 2]  # 0 is the fixture's own
+        _StubBarlineFunctionDialog.result = [0, 1, 2]
         before = len(self.document.timing_points)
         with patch.object(gui, "BarlineFunctionDialog", _StubBarlineFunctionDialog):
             self.window._generate_barlines(self.state.source_path, 0, 2)
-        # Two of the three milliseconds are written, and each brings its own
-        # green line restating the SV the red one would have reset.
         self.assertEqual(len(self.document.timing_points), before + 4)
         self.assertEqual(
             [round(p.time) for p in self.document.timing_points if p.time in (1, 2)],
@@ -2048,7 +1989,6 @@ class GimmickFunctionTests(_GimmickFixture, unittest.TestCase):
         self.assertEqual(dialog.times(), list(range(1000, 1011)), "ms mode ignores it")
         dialog.deleteLater()
 
-    # -- deleting red lines ------------------------------------------------
 
     def test_right_clicking_a_barline_deletes_it(self):
         self.window._place_gimmick("barline", "red_line", 10000)
@@ -2094,7 +2034,6 @@ class GimmickFunctionTests(_GimmickFixture, unittest.TestCase):
         self.barline._update_drag_selection()
         self.assertEqual(self.barline.selected_timing_uids, set())
 
-    # -- no duplicate barline notes ----------------------------------------
 
     def test_a_barline_note_cannot_be_placed_twice_on_one_millisecond(self):
         self.window._place_gimmick("barline", "don", 10000)
@@ -2233,7 +2172,6 @@ class GimmickAddViewTests(_GimmickFixture, unittest.TestCase):
         }
         self.assertEqual(set(offered["plain"]) & layer_only, set())
         self.assertLessEqual(layer_only, set(offered["gimmick"]))
-        # The plain views of a whole chart stay in both.
         for view_type in ("chart", "sv", "kiai_sound", "gameplay", "density"):
             self.assertIn(view_type, offered["plain"], view_type)
             self.assertIn(view_type, offered["gimmick"], view_type)
@@ -2284,8 +2222,6 @@ class GimmickLayoutTests(_GimmickFixture, unittest.TestCase):
     def test_the_snap_ticks_shrink_with_the_view(self):
         view = self.window._gimmick_views[0].chart_view
         beat_tick = view._tick_styles["beat"][1]
-        # Two ticks grow inward from the edges, so at a band's height they must
-        # still leave the middle -- where the notes are drawn -- clear.
         band = self.window.GIMMICK_LAYER_HEIGHT
         scaled = beat_tick * min(1.0, band / view.DESIGN_HEIGHT)
         self.assertLess(2 * scaled, band)
@@ -2342,8 +2278,6 @@ class GimmickLayoutTests(_GimmickFixture, unittest.TestCase):
             gimmick_frame.close_button.sizeHint().height(),
             editor_frame.close_button.sizeHint().height(),
         )
-        # Still the thing the trimming was for: a band's chrome must not be
-        # taller than the layer it belongs to.
         self.assertLess(
             gimmick_frame.close_button.sizeHint().height(),
             self.window.GIMMICK_LAYER_HEIGHT,
@@ -2432,8 +2366,6 @@ class GimmickSVTargetingTests(_GimmickFixture, unittest.TestCase):
         layer.resize(800, 120)
         layer.current_time = 1000.0
         layer.window_ms = 2000.0
-        # 40px right of the object at 1000 is nowhere near a 1/4 division of a
-        # 180 BPM grid, but it is nearest to that object.
         self.assertEqual(layer._placement_time(layer.x_for_time(1000.0) + 40), 1000.0)
 
     def test_the_plain_sv_editor_still_snaps_to_the_grid(self):
@@ -2454,7 +2386,6 @@ class GimmickNoteReuseTests(_GimmickFixture, unittest.TestCase):
         self._enter(gui.GimmickEntryDialog.USE_CURRENT)
         self.state = self.window._states[self.window._gimmick_pairing.target]
         self.document = self.state.document
-        # A real don on a base-grid snap, with a hitsound worth not losing.
         self.window._place_note(self.window._gimmick_pairing.target, "don", 10000, False)
         self.note = next(n for n in self.document.hit_objects if n.time == 10000)
         self.note.hit_sample = "1:2:3:40:"
@@ -2549,11 +2480,6 @@ class GimmickMoveTests(_GimmickFixture, unittest.TestCase):
     def test_the_red_line_tool_refuses_a_fake_slider_or_shiny_line(self):
         """No second red line on one millisecond, ever -- a fake slider's or
         shiny's own line included -- and the refusal says why by name."""
-        # Both lines sit on the snap, where a Red Line click lands: a Don fake
-        # slider's squash line is on its note, and a shiny's head line is on
-        # the clicked millisecond (the object is shiny_offset_ms after it). A
-        # plain fake slider's own line is fake_slider_offset_ms off the grid,
-        # so a click there snaps back before it reaches the line.
         self.window._place_gimmick("fake_slider", "don", 10000)
         self.window._place_gimmick("fake_slider", "shiny", 20000)
         for label, line_at in (("fake slider", 10000), ("shiny", 20000)):
@@ -2705,8 +2631,6 @@ class GimmickClipboardTests(_GimmickFixture, unittest.TestCase):
         self.barline.current_time = 30000.0
         self.window._paste_notes()
 
-        # The note is the clipboard's earliest, so it lands on the playhead
-        # and the structure 5 seconds after it, as copied.
         self.assertTrue(any(abs(n.time - 30000) <= 2 for n in self.document.hit_objects), "layer 1's note")
         lines = [p for p in self.document.timing_points if p.uninherited and 34000 <= p.time <= 36000]
         self.assertEqual(len(lines), 2, "the barline layer's red lines")
@@ -2728,8 +2652,6 @@ class GimmickClipboardTests(_GimmickFixture, unittest.TestCase):
             p for p in self.document.timing_points
             if p.inherited and round(p.time) == 10000
         )
-        # The layer draws fake sliders, not notes -- the structure is grabbed by
-        # its slider and `_expand_move` grows it into the rest.
         offset = self.window._gimmick_config("fake_slider").fake_slider_offset_ms
         fake.selected = {
             n.original_index for n in self.document.hit_objects
@@ -2879,8 +2801,6 @@ class GimmickViewChromeTests(_GimmickFixture, unittest.TestCase):
         self.assertLessEqual(view.MIN_WINDOW_MS, 20.0)
         view.window_ms = view.MIN_WINDOW_MS
         view.resize(800, 88)
-        # One millisecond has to be worth aiming at: a barline note's restore
-        # lines are 2ms from its centre.
         self.assertGreater(view.x_for_time(1.0) - view.x_for_time(0.0), 10.0)
 
 
@@ -2905,7 +2825,6 @@ class BarlineSnapGenerationTests(_GimmickFixture, unittest.TestCase):
         dialog = self._dialog(0, 1000)
         times = dialog.times()
         dialog.deleteLater()
-        # The fixture is 500ms a beat from 0, so 125ms at 1/4.
         self.assertEqual(times[:4], [0, 125, 250, 375])
 
     def test_every_second_snap_takes_every_other_one(self):
@@ -2956,7 +2875,6 @@ class BarlineSnapGenerationTests(_GimmickFixture, unittest.TestCase):
         dialog = self._dialog(0, 1000)
         bpms = dialog.bpms(dialog.times())
         dialog.deleteLater()
-        # The fixture is 500ms a beat: 120 BPM, all the way through.
         self.assertEqual(set(bpms), {120.0})
 
     def test_a_linear_ramp_reaches_both_ends_exactly(self):
@@ -2970,8 +2888,6 @@ class BarlineSnapGenerationTests(_GimmickFixture, unittest.TestCase):
 
         self.assertAlmostEqual(bpms[0], 120.0)
         self.assertAlmostEqual(bpms[-1], 240.0)
-        # Progress is measured in time, so the middle of the range is the middle
-        # of the ramp whatever the spacing.
         middle = min(range(len(times)), key=lambda i: abs(times[i] - (times[0] + times[-1]) / 2))
         self.assertAlmostEqual(bpms[middle], 180.0, places=1)
 
@@ -3009,8 +2925,6 @@ class GimmickTimingReferenceTests(_GimmickFixture, unittest.TestCase):
 
     def setUp(self) -> None:
         super().setUp()
-        # A second difficulty in the same folder, at a different BPM, so which
-        # file the grid came from is visible in the numbers.
         self.other = Path(self._temp.name) / "reference.osu"
         self.other.write_bytes(
             self.path.read_bytes().replace(b"333.333333333333", b"500.0")
@@ -3224,7 +3138,6 @@ class GimmickPlacementToolMoveTests(_GimmickFixture, unittest.TestCase):
     def test_a_barline_note_drag_lands_on_the_grid(self):
         """A barline note is a note drawn out of red lines, so it moves like
         one -- its restore lines keep their millisecond offsets around it."""
-        # 150 BPM from 6000 at 1/4: the divisions here are 100ms.
         self.window._place_gimmick("barline", "kat", 10000)
         self._barline_drag(10000, 10160)
 
@@ -3272,7 +3185,6 @@ class GimmickPlacementToolMoveTests(_GimmickFixture, unittest.TestCase):
         preview_x = self.view.x_for_time(note.time + self.view._move_delta)
         self.assertNotEqual(round(ghost_x), round(preview_x))
 
-        # Both are drawn in the one pass, and the pass survives it.
         pixmap = QPixmap(self.view.size())
         self.view.render(pixmap)
         self.assertFalse(pixmap.isNull())
@@ -3311,7 +3223,6 @@ class GimmickPlacementToolMoveTests(_GimmickFixture, unittest.TestCase):
         self._press(self.view.x_for_time(1000.0))
         self._move(self.view.x_for_time(1030.0))
         self._release(self.view.x_for_time(1030.0))
-        # 125ms divisions: 30ms of drag rounds back rather than landing off-grid.
         self.assertTrue(any(n.time == 1000 for n in self.document.hit_objects))
 
 
@@ -3367,8 +3278,6 @@ class GimmickSVOffsetTests(_GimmickFixture, unittest.TestCase):
         """The layer owns its objects' own milliseconds as well as the offset
         ones, so a click can land on either -- and, more to the point, an SV
         line a mapper already put on a note is still visible here."""
-        # A lead-in is opt-in in the gimmick editor now (see
-        # test_every_gimmick_sv_layer_starts_on_its_objects).
         self.window._gimmick_config("sv_chart").sv_offset_ms = -5
         self.window._refresh_gimmick_views()
         layer = self.layers["sv_chart"]

@@ -24,12 +24,11 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from audio.audio_engine import (  # noqa: E402
+from audio.audio_engine import (
     CHANNELS, SAMPLE_RATE, SEQUENCE_FRAMES, HitsoundMixer, TimeStretcher,
     downmix_to_mono, frame_for_ms,
 )
 
-# Loud enough to find against the bed below, and clear of it by 23dB.
 SPIKE = 22000
 BED = 1500
 FOUND = 15000
@@ -70,7 +69,6 @@ def _spikes(frames: array.array, channel: int) -> list[int]:
     while index < total:
         if abs(frames[index * CHANNELS + channel]) >= FOUND:
             found.append(index)
-            # Past the rest of this impulse, so one hit is one entry.
             while (index < total
                    and abs(frames[index * CHANNELS + channel]) >= FOUND):
                 index += 1
@@ -182,7 +180,6 @@ class PlacementTests(unittest.TestCase):
         out = _bed(SEQUENCE_FRAMES)
         before = out[100 * CHANNELS]
         _mixer([100]).mix(out, 0, SEQUENCE_FRAMES)
-        # The note is in the right channel only, so the left is untouched.
         self.assertEqual(out[100 * CHANNELS], before)
         self.assertGreaterEqual(out[100 * CHANNELS + 1], FOUND)
 
@@ -239,8 +236,6 @@ class LongSampleTests(unittest.TestCase):
         mixer.mix(first, 0, SEQUENCE_FRAMES)
         second = _silence(SEQUENCE_FRAMES)
         mixer.mix(second, SEQUENCE_FRAMES, SEQUENCE_FRAMES)
-        # 10 frames in the first grain, the remaining 90 at the head of the
-        # second, with no gap and nothing repeated.
         self.assertEqual(_spikes(first, 1), [SEQUENCE_FRAMES - 10])
         self.assertEqual(_spikes(second, 1), [0])
         self.assertGreaterEqual(second[89 * CHANNELS + 1], FOUND)
@@ -270,7 +265,6 @@ class DedupeTests(unittest.TestCase):
         first = _silence(SEQUENCE_FRAMES)
         mixer.mix(first, 0, SEQUENCE_FRAMES)
         second = _silence(SEQUENCE_FRAMES)
-        # The same source range again, as a 0.5x read head would hand over.
         mixer.mix(second, SEQUENCE_FRAMES // 2, SEQUENCE_FRAMES)
         self.assertEqual(_spikes(first, 1), [500])
         self.assertEqual(_spikes(second, 1), [])
@@ -298,7 +292,7 @@ class SeekTests(unittest.TestCase):
         not guarded, it is impossible: a grain only ever voices notes inside
         its own 20ms of source."""
         mixer = _mixer([100, 200, 300, 400])
-        mixer.reset(SAMPLE_RATE)          # a second in
+        mixer.reset(SAMPLE_RATE)
         out = _silence(SEQUENCE_FRAMES)
         mixer.mix(out, SAMPLE_RATE, SEQUENCE_FRAMES)
         self.assertEqual(_spikes(out, 1), [])
@@ -344,8 +338,6 @@ class ResyncTests(unittest.TestCase):
         mixer = _mixer([20_000])
         mixer.mix(_silence(SEQUENCE_FRAMES), 15_000, SEQUENCE_FRAMES)
         watermark_before = mixer._voiced_through
-        # An offset shift moves the same note to a frame the playhead has
-        # already passed.
         mixer.set_schedule([10_298], ["don"], [1.0])
         mixer.resync(watermark_before + 1)
         out = _silence(SEQUENCE_FRAMES)
@@ -359,23 +351,19 @@ class ResyncTests(unittest.TestCase):
         `resync` this reproduces; with it, the note stays played-once."""
         mixer = _mixer([10_000])
         mixer.mix(_silence(SEQUENCE_FRAMES), 10_000, SEQUENCE_FRAMES)
-        self.assertEqual(len(mixer._voices) or 1, 1)  # it did play once
-        # Simulate the bug directly: reschedule without resyncing.
+        self.assertEqual(len(mixer._voices) or 1, 1)
         mixer.set_schedule([30_000], ["don"], [1.0])
         out = _silence(SEQUENCE_FRAMES)
         mixer.mix(out, 30_000, SEQUENCE_FRAMES)
         self.assertEqual(
             _spikes(out, 1), [0],
             "sanity: without resync this note DOES wrongly refire")
-        # Now the real path: the engine always resyncs after set_schedule.
         mixer2 = _mixer([10_000])
         mixer2.mix(_silence(SEQUENCE_FRAMES), 10_000, SEQUENCE_FRAMES)
         mixer2.set_schedule([30_000], ["don"], [1.0])
-        mixer2.resync(25_000)          # the engine's "now" was past frame 10000
+        mixer2.resync(25_000)
         out2 = _silence(SEQUENCE_FRAMES)
         mixer2.mix(out2, 30_000, SEQUENCE_FRAMES)
-        # 30000 is genuinely ahead of "now" (25000), so this one is a real,
-        # legitimate future note under the new schedule and must still play.
         self.assertEqual(_spikes(out2, 1), [0])
 
     def test_resync_does_not_touch_sounding_voices(self):
@@ -497,10 +485,6 @@ class MusicLevelTests(unittest.TestCase):
                                loudest // 2, delta=2)
         self.assertEqual(_spikes(out, 1), [])
 
-    # Hot, but not a plateau at full scale: 26000 plus a 70% note (15400 on
-    # these samples) overflows, while 65% of it plus the same note does not.
-    # A real master has peaks rather than a flat line at 32000, which is why
-    # the end-to-end numbers show a 7.4x reduction where a plateau shows none.
     HOT = 26000
 
     def _clipped_at(self, music_gain: float) -> int:
@@ -509,7 +493,7 @@ class MusicLevelTests(unittest.TestCase):
         for index in range(SEQUENCE_FRAMES * CHANNELS):
             hot[index] = self.HOT
         mixer = _mixer([100], sample_frames=200)
-        mixer.volume = 0.7          # the shipped default
+        mixer.volume = 0.7
         mixer.music_gain = music_gain
         mixer.mix(hot, 0, SEQUENCE_FRAMES)
         return sum(1 for value in hot if value >= 32767)
@@ -589,11 +573,6 @@ class MusicAlignmentTests(unittest.TestCase):
                             self.MARKS[-1] / SAMPLE_RATE / rate + 0.5, rate)
                 music = _spikes(out, 0)
                 notes = _spikes(out, 1)
-                # The *music* marker comes out about 1/rate times: filling more
-                # time with the same content is what a time-stretch does, and
-                # 12 occurrences at 0.25x is the stretch working. The note is
-                # deduped to one, and the claim is that the one it keeps sits
-                # exactly on an occurrence of its own music.
                 self.assertEqual(len(notes), len(self.MARKS))
                 self.assertGreaterEqual(len(music), len(self.MARKS))
                 for at_note in notes:
@@ -666,8 +645,6 @@ class MusicAlignmentTests(unittest.TestCase):
         with_notes = TimeStretcher(mixer)
         with_notes.reset(0.0)
         mixed = _pull(with_notes, source, mono, 2.0, 0.5)
-        # The left channel carries the music and no note, so it must be
-        # identical: the same splices, chosen the same way.
         self.assertEqual(plain[0::CHANNELS], mixed[0::CHANNELS])
 
 

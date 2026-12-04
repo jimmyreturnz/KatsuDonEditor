@@ -50,7 +50,6 @@ class GenerateSvRedLineTests(WindowTestCase):
         self.assertIn(on_red, times)
         self.assertNotIn(on_red - 5, times)
         self.assertIn(notes[0] - 5, times)
-        # After the red line on their shared millisecond, so it is the one read.
         shared = [p for p in self.state.document.timing_points if round(p.time) == on_red]
         self.assertTrue(shared[0].uninherited)
         self.assertFalse(shared[-1].uninherited)

@@ -13,8 +13,6 @@ from PySide6.QtWidgets import QApplication
 from osu_io.timing import TimingPoint
 from chart.time_axis import SNAP_DIVISORS, TimeAxisMixin, snap_time
 
-# wheelEvent reads QApplication.keyboardModifiers(); without an instance that
-# call returns nothing useful and the Shift case silently stops being tested.
 _APP = QApplication.instance() or QApplication([])
 
 
@@ -39,7 +37,6 @@ class SnapDivisorTests(unittest.TestCase):
 
     def test_a_sixty_fourth_of_a_beat_is_where_it_should_be(self):
         points = [TimingPoint.uninherited_at(0, 180.0)]
-        # 180 BPM is a 333.33ms beat, so 1/64 of one is 5.208ms.
         self.assertAlmostEqual(snap_time(points, 5.2, 64), 60000.0 / 180.0 / 64)
 
 
@@ -130,8 +127,6 @@ class _WheelAxis(_Axis):
         self.snap_changed_by_wheel = SimpleNamespace(emit=lambda _d: None)
         self.zoom_changed = SimpleNamespace(emit=lambda _w: None)
         self.wheel_accumulator = 0.0
-        # 120 BPM from zero, so a 1/1 step is 500ms and a 1/16 step is 31.25ms.
-        # `snap_points` is a property over these two.
         self.base_timing = [TimingPoint(time=0.0, beat_length=500.0, meter=4)]
         self.timing_points = self.base_timing
 
@@ -161,8 +156,6 @@ class WheelStepWhilePlayingTests(unittest.TestCase):
             500.0, places=3)
 
     def test_paused_steps_the_snap_divisor(self):
-        # 31 rather than 31.25: a snapped millisecond is truncated, not
-        # rounded, because osu!stable casts a fractional beat position to int.
         self.assertAlmostEqual(self._step(playing=False), 31.0, places=3)
 
     def test_shift_still_steps_a_beat_while_paused(self):

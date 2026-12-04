@@ -62,7 +62,7 @@ class BackdropTests(unittest.TestCase):
         for _ in range(3):
             self.backdrop.grab()
         self.assertEqual(len(bakes), 1)
-        self.backdrop.set_opacity(25)  # unchanged: the default
+        self.backdrop.set_opacity(25)
         self.backdrop.grab()
         self.assertEqual(len(bakes), 1)
         self.backdrop.set_opacity(60)
@@ -79,7 +79,7 @@ class ViewOpacityTests(unittest.TestCase):
         gui.set_view_opacity(100, [])
 
     def _rendered_over_white(self, percent):
-        holder = self.holder = QWidget()  # kept: it owns the lane
+        holder = self.holder = QWidget()
         holder.setAutoFillBackground(True)
         palette = holder.palette()
         palette.setColor(holder.backgroundRole(), QColor("#ffffff"))
@@ -190,8 +190,6 @@ class WindowTests(unittest.TestCase):
             for scroll in (window.gimmick_scroll,):
                 self.assertTrue(scroll.viewport().property("seeThrough"))
             self.assertTrue(window.editor_views_layout.parentWidget().property("seeThrough"))
-            # A difficulty's group sits between its views and the backdrop:
-            # painted navy, View opacity uncovered it rather than the map.
             from pathlib import Path
             group = window._difficulty_group_layout(Path("x.osu"), "x").parentWidget()
             self.assertTrue(group.property("seeThrough"))

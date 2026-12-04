@@ -101,7 +101,6 @@ class PulseTests(unittest.TestCase):
         self.assertAlmostEqual(self.flash(2402.0, points=points), 0.5, places=9)
         self.assertEqual(self.flash(2404.0, points=points), 0.0)
         self.assertEqual(self.flash(2406.0, points=points), 1.0)
-        # Before it, the 500 ms line's beats as ever.
         self.assertEqual(self.flash(2000.0, points=points), 1.0)
 
     def test_a_red_line_fires_5ms_early_and_again_on_itself(self):
@@ -125,7 +124,6 @@ class PulseTests(unittest.TestCase):
     def test_a_beat_with_kiai_off_kills_nothing(self):
         """It never reaches the Ruleset: the flash from the kiai beat runs on."""
         points = [TimingPoint(time=0.0, beat_length=500.0), TimingPoint(time=2100.0, beat_length=400.0)]
-        # The line fires at 2095 and 2100, both past the kiai's end.
         self.assertAlmostEqual(
             self.flash(2150.0, [(1900, 2050)], points=points), 1.0 - 150.0 / 375.0, places=9)
 
@@ -162,8 +160,6 @@ class PulseTests(unittest.TestCase):
         self.assertFalse(gui.in_kiai(points, 1500.0))
         self.assertTrue(gui.in_kiai(points, 2500.0))
         self.assertFalse(gui.in_kiai(points, 4500.0))
-        # Uninherited points alone cannot answer this, which is why the flash
-        # lives in the viewer -- the only view that keeps the full list.
         self.assertFalse(gui.in_kiai(gui.uninherited_points(points), 2500.0))
 
 
@@ -204,7 +200,7 @@ class ReachTests(unittest.TestCase):
     def _view(self, width):
         view = gui.GameplayViewerView()
         view.resize(width, 200)
-        point = TimingPoint(time=0.0, beat_length=2000.0, meter=4)  # 30 BPM
+        point = TimingPoint(time=0.0, beat_length=2000.0, meter=4)
         view.timing_points = view.beat_points = [point]
         view._beat_times = [0.0]
         view.slider_multiplier = 1.4
@@ -251,10 +247,6 @@ class ShinyGlowTests(unittest.TestCase):
     def _view(self, stack: int, kiai: bool = False, note: bool = False,
               kat: bool = False):
         view = gui.GameplayViewerView()
-        # 1366 wide is exactly an osu! screen at 200 tall, so the preview's
-        # own fit (height follows width) keeps the height these readings were
-        # measured at. At 900 it became 170, and the note's antialiased rim
-        # entered the sampled box, where stacked rims do compound.
         view.resize(1366, 200)
         point = TimingPoint(time=0.0, beat_length=500.0, meter=4)
         view.timing_points = [point]
@@ -392,8 +384,6 @@ class TailFlashTests(unittest.TestCase):
             image.fill(QColor("white"))
             image.save(str(folder / "taiko-roll-end.png"))
             view = gui.GameplayViewerView()
-            # Wide enough that the roll's end cap is inside osu!'s screen
-            # (osu_edge_x, 1365px at this height) at the preview's real scale.
             view.resize(1800, 200)
             point = TimingPoint(time=0.0, beat_length=500.0, meter=4)
             view.timing_points = [point]
@@ -417,7 +407,6 @@ class TailFlashTests(unittest.TestCase):
             end_x = x + (
                 (end - note.time) * view.velocity_at(note.time) * view.px_per_beat
             )
-            # A few pixels into the cap, which starts at the end and runs right.
             return painted.pixelColor(round(end_x) + 6, 100)
 
     def test_the_cap_pulses_in_kiai(self):
@@ -451,11 +440,6 @@ class FlashRenderTests(unittest.TestCase):
             document.timing_points.append(
                 TimingPoint(time=kiai_from, beat_length=-100.0, uninherited_flag=0, effects=1)
             )
-        # Short of the playhead, not on it: a circle *at* the hit position has
-        # been hit and is no longer drawn, so a stack parked there measured the
-        # lane wash and nothing else -- which is a test that cannot fail.
-        # 100ms is ~63px at the preview's real scale: close enough that the
-        # note's flash still reaches the box `_brightness` samples.
         note_time = int(playhead) + 100
         document.hit_objects = [
             HitObject(x=256, y=192, time=note_time, type=1, hit_sound=0)
@@ -464,7 +448,7 @@ class FlashRenderTests(unittest.TestCase):
         view = gui.GameplayViewerView()
         view.resize(800, 200)
         view.load_document(document)
-        view.current_time = playhead  # on the beat, so the flash is at full
+        view.current_time = playhead
         return view
 
     def test_a_kiai_note_on_the_beat_is_brighter_than_the_same_note_outside(self):
@@ -480,7 +464,6 @@ class FlashRenderTests(unittest.TestCase):
         approaching = self._viewer(True, kiai_from=1900.0, playhead=1000.0)
         plain = self._viewer(False, playhead=1000.0)
         self.assertEqual(_brightness(approaching), _brightness(plain))
-        # ...and once it arrives, the same note flashes.
         self.assertGreater(
             _brightness(self._viewer(True, kiai_from=1900.0, playhead=2000.0)),
             _brightness(self._viewer(False, playhead=2000.0)),
@@ -519,10 +502,7 @@ class FlashRenderTests(unittest.TestCase):
                 for y in range(0, view.height())
             )
 
-        # With the band taken away there is nothing left that kiai changes --
-        # no flash on the beat, which is the whole claim.
         self.assertEqual(brightness(True, band=False), brightness(False, band=False))
-        # ...and the band itself is the only difference, so it does show.
         self.assertNotEqual(brightness(True), brightness(False))
 
     def test_the_chart_editor_marks_a_kiai_section(self):

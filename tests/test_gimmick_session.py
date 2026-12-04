@@ -15,7 +15,6 @@ from chart import gimmick_session as gs
 from model.hit_object import HITSOUND_CLAP, HITSOUND_FINISH, TYPE_CIRCLE, TYPE_SLIDER, HitObject
 from osu_io.timing import TimingPoint, serialize_timing_point
 
-# 180 BPM from 0, the base timing every case below is placed against.
 BASE = [TimingPoint.uninherited_at(0, 180.0)]
 
 
@@ -47,9 +46,6 @@ class ConfigTests(unittest.TestCase):
         config = gs.GimmickConfig()
         self.assertEqual(config.gimmick_bpm, 60000.0)
         self.assertEqual(config.spacing_ms, 1)
-        # Kat's three independently configurable pairs default to what the
-        # old derived formula (n, n+2, n+4 with n=1) used to produce, so a
-        # map built against today's shipped defaults sees no change.
         self.assertEqual(config.kat_spacing1_ms, 1)
         self.assertEqual(config.kat_spacing2_ms, 3)
         self.assertEqual(config.kat_spacing3_ms, 5)
@@ -81,8 +77,6 @@ class BarlineStructureTests(unittest.TestCase):
         points, notes = gs.barline_note(
             10000, BASE, gs.GimmickConfig(mirror_don_lines=True), kind="don",
         )
-        # The bars are drawn for a note the player actually hits, so one goes
-        # on the snap unless place_notes says otherwise.
         self.assertEqual([note.time for note in notes], [10000])
         self.assertEqual(lines(points), [
             "9999,333.3333333333333,4,0,0,100,1,0",
@@ -103,8 +97,6 @@ class BarlineStructureTests(unittest.TestCase):
         self.assertEqual([point.time for point in points], [
             9995.0, 9997.0, 9999.0, 10000.0, 10001.0, 10003.0, 10005.0,
         ])
-        # Seven uninherited points, so seven barlines: the gimmick line plus
-        # six restores whose only job is to draw a bar each.
         self.assertTrue(all(point.uninherited for point in points))
         self.assertEqual(sum(1 for point in points if point.bpm == 60000.0), 1)
 
@@ -166,9 +158,6 @@ class FakeSliderTests(unittest.TestCase):
         """No note, so nothing to hide -- a plain fake slider is one red line
         on the object itself, at the chart's own BPM, never the 60000 squash."""
         points, notes = gs.fake_slider(10000, BASE, gs.GimmickConfig())
-        # Effects 8: a fake slider's line omits the barline it would otherwise
-        # draw. On by default -- see GimmickConfig.omit_barline.
-        # +2, not +1: the shiny note owns +1 (see DEFAULT_SHINY_OFFSET_MS).
         self.assertEqual(lines(points), [
             "10002,333.3333333333333,4,0,0,100,1,8",
         ])
@@ -192,8 +181,6 @@ class FakeSliderTests(unittest.TestCase):
         self.assertFalse(plain[0].is_finisher)
 
     def test_note_is_a_slider_with_a_negative_length(self):
-        # +2: every object this layer writes sits on its restore line, which is
-        # what lets the offset say whether it is a fake slider or a shiny.
         _, notes = gs.fake_slider(10000, BASE, gs.GimmickConfig())
         self.assertEqual(notes[0].to_line(""), "256,192,10002,2,0,L|356:192,1,-0.001,0:0:0:0:")
         self.assertTrue(notes[0].is_slider)
@@ -207,7 +194,6 @@ class FakeSliderTests(unittest.TestCase):
         _, kat = gs.fake_slider(10000, BASE, gs.GimmickConfig(), kind="kat")
         self.assertEqual(don[0].note_kind, "don")
         self.assertEqual(kat[0].note_kind, "kat")
-        # ...and the fake slider itself follows each of them.
         self.assertTrue(don[1].is_slider)
         self.assertTrue(kat[1].is_slider)
 
@@ -245,7 +231,7 @@ class FakeSliderTests(unittest.TestCase):
         config = gs.GimmickConfig(fake_slider_bpm_multiplier=0.5)
         points, _ = gs.fake_slider(10000, BASE, config, kind="don")
         self.assertAlmostEqual(points[0].bpm, config.gimmick_bpm)
-        self.assertAlmostEqual(points[2].bpm, 90.0)  # 180 * 0.5
+        self.assertAlmostEqual(points[2].bpm, 90.0)
 
         plain_points, _ = gs.fake_slider(10000, BASE, config)
         self.assertAlmostEqual(plain_points[0].bpm, 90.0)
@@ -266,7 +252,7 @@ class FakeSliderTests(unittest.TestCase):
         restore dial deliberately does not reach it."""
         config = gs.GimmickConfig(shiny_bpm_multiplier=2.0, restore_bpm=75.0)
         points, _ = gs.fake_slider(10000, BASE, config, shiny=True)
-        self.assertAlmostEqual(points[0].bpm, 360.0)  # 180 * 2
+        self.assertAlmostEqual(points[0].bpm, 360.0)
 
     def test_a_restore_bpm_of_zero_or_less_is_refused(self):
         with self.assertRaises(gs.GimmickConfigError):
@@ -283,7 +269,7 @@ class FakeSliderTests(unittest.TestCase):
         self.assertEqual([round(p.time) for p in points],
                          [slider_at, slider_at + gs.FAKE_SLIDER_RESTORE_OFFSET_MS])
         self.assertAlmostEqual(points[0].bpm, 90.0)
-        self.assertAlmostEqual(points[1].bpm, 180.0)  # the chart's own
+        self.assertAlmostEqual(points[1].bpm, 180.0)
         self.assertEqual(round(notes[0].time), slider_at)
 
     def test_off_it_is_still_the_single_line_it_always_was(self):
@@ -368,8 +354,6 @@ class AntiBarlineTests(unittest.TestCase):
         points = gs.anti_barline(
             [self._circle(1000)], 1000, 1100, self.BASE, gs.GimmickConfig(),
         )
-        # 1002 and 1023 are the don's own two-tick slit; 1044 is where the
-        # wall actually starts.
         wall = [p for p in points if p.time > 1030]
         self.assertEqual(lines(wall)[0], "1044,750,4,0,0,100,1,0")
 
@@ -387,13 +371,8 @@ class AntiBarlineTests(unittest.TestCase):
         points = gs.anti_barline(
             [self._circle(1000)], 1000, 2000, self.BASE, gs.GimmickConfig(),
         )
-        # Past the note only: its slit is a hole in this spacing, and which
-        # side of the note that hole falls on depends on the slit's width.
         wall = [t for t in self._wall(points) if t > 1000]
         gaps = [b - a for a, b in zip(wall, wall[1:])]
-        # 750/36 is 20.833, so whole-millisecond ticks alternate 20 and 21
-        # around it rather than drifting off it -- the accumulator is
-        # fractional and only the emitted value is rounded.
         self.assertEqual(set(gaps), {20.0, 21.0})
         self.assertAlmostEqual(sum(gaps) / len(gaps), 750 / 36, delta=0.05)
 
@@ -471,7 +450,6 @@ class AntiBarlineTests(unittest.TestCase):
             with self.subTest(kat=kat):
                 notes = [self._circle(1000), self._circle(1750, kat=kat)]
                 wall = self._wall(gs.anti_barline(notes, 1000, 2500, self.BASE, config))
-                # The gap the second note opened, in whole ticks.
                 before = max(t for t in wall if t < 1750)
                 after = min(t for t in wall if t > 1750)
                 self.assertEqual(round((after - before) / (750 / 36)) - 1, expected)
@@ -522,8 +500,6 @@ class AntiBarlineTests(unittest.TestCase):
             [self._circle(1000)], 1000, 2000, self.BASE, config,
         )
         wall = [p for p in points if p.meter == 4 and p.beat_length > 2]
-        # 750/18 = 41.667ms apart, and 40 BPM is a beat length of 1500.
-        # Measured clear of the note, whose slit widens one gap by design.
         self.assertEqual(wall[0].beat_length, 1500.0)
         later = [p.time for p in wall if p.time > 1200]
         self.assertIn(round(later[1] - later[0]), (41, 42))
@@ -572,8 +548,6 @@ class AntiBarlineTests(unittest.TestCase):
         number of milliseconds, so it scales with the wall it is part of."""
         notes = [self._circle(1000), self._circle(2500)]
         step = 750 / 36
-        # A 1-tick slit reaches 2: its nearer half is the whole tick, and a bar
-        # has to be left beyond it.
         for ticks, reach in ((1, 2), (2, 2), (4, 4)):
             with self.subTest(ticks=ticks):
                 config = gs.GimmickConfig(anti_don_ticks=ticks)
@@ -600,9 +574,7 @@ class VisibleNoteTests(unittest.TestCase):
         own = [p for p in points if p.time == 1000.0]
         self.assertEqual(len(own), 1)
         self.assertAlmostEqual(own[0].bpm, 120.0, places=6)
-        # Detached, or the line stamps a bar over the note it is showing.
         self.assertTrue(own[0].omit_first_barline)
-        # The bars either side are the structure and are untouched.
         self.assertEqual(
             [p.time for p in points if p.time != 1000.0],
             [1000.0 - config.spacing_ms, 1000.0 + config.spacing_ms],
@@ -713,7 +685,6 @@ class HiddenAntiBarlineTests(unittest.TestCase):
         self.assertTrue(closing.uninherited)
         self.assertAlmostEqual(closing.bpm, 185.0, places=6)
         self.assertGreater(closing.time, 11000)
-        # On the base timing's own measure grid: 4 beats of 324.324ms from 0.
         self.assertAlmostEqual(closing.time % (60000.0 / 185.0 * 4), 0.0, delta=0.5)
 
     def test_only_plain_circles_convert(self):
@@ -806,9 +777,6 @@ class ShinyNoteTests(unittest.TestCase):
         self.assertEqual(len(notes), config.shiny_count)
         self.assertTrue(all(note.is_slider for note in notes))
         self.assertEqual({note.time for note in notes}, {10000 + config.shiny_offset_ms})
-        # The note the glow decorates stays on the snap, so its line sits there
-        # too, not on the stack's own offset. One line, not two: a shiny
-        # carries no green line since the chart's SV stopped reaching it.
         self.assertEqual([point.time for point in points], [10000.0])
         self.assertTrue(points[0].uninherited)
         self.assertNotAlmostEqual(points[0].bpm, gs.DEFAULT_GIMMICK_BPM)
@@ -916,7 +884,6 @@ class ShinyNoteTests(unittest.TestCase):
         points, notes = gs.fake_slider(65393, base, config, shiny=True)
 
         self.assertAlmostEqual(points[0].bpm, 92.5)
-        # One line, on the note's own millisecond, carrying omit_first_barline.
         self.assertEqual([point.time for point in points], [65393.0])
         self.assertTrue(points[0].uninherited and points[0].omit_first_barline)
         self.assertFalse(any(point.bpm == gs.DEFAULT_GIMMICK_BPM for point in points if point.uninherited))
@@ -1012,14 +979,13 @@ class BaseTimingTests(unittest.TestCase):
     def test_snapshot_is_detached_from_the_document(self):
         original = [TimingPoint.uninherited_at(0, 180.0)]
         snapshot = gs.snapshot_timing(original)
-        original[0].beat_length = 1.0  # what a gimmick placement would do
+        original[0].beat_length = 1.0
         self.assertAlmostEqual(snapshot[0].bpm, 180.0)
 
     def test_gimmick_lines_are_detected_but_not_removed(self):
         dirty = [TimingPoint.uninherited_at(0, 180.0), TimingPoint.uninherited_at(500, 60000.0)]
         self.assertTrue(gs.looks_gimmicked(dirty))
         self.assertFalse(gs.looks_gimmicked([TimingPoint.uninherited_at(0, 180.0)]))
-        # Warn and continue: the snapshot keeps every point it was given.
         self.assertEqual(len(gs.snapshot_timing(dirty)), 2)
 
 

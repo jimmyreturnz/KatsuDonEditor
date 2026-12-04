@@ -81,9 +81,8 @@ class BackgroundWell(QLabel):
         self.setAcceptDrops(drops)
         self.setAlignment(Qt.AlignCenter)
         self.setWordWrap(True)
-        self.setFixedSize(self.WIDTH, 126)  # 16:9, the shape osu! shows it in
+        self.setFixedSize(self.WIDTH, 126)
         self.setObjectName("fieldNote")
-        # Dashed says "drop here", so only a well that takes drops draws it.
         self.setStyleSheet("QLabel { border: 1px %s #f3a6bd; border-radius: 6px; }"
                            % ("dashed" if drops else "solid"))
         self.show_image(None)
@@ -97,9 +96,6 @@ class BackgroundWell(QLabel):
             self.setPixmap(QPixmap())
             self.setText(empty or tr("MainWindow", "Drop an image here"))
         else:
-            # Inside the 1px border, cropped to fill and clipped to its
-            # rounded corner: scaled to the whole label, the image was drawn
-            # over the border, which then showed on two sides only.
             size = self.size() - QSize(2, 2)
             scaled = pixmap.scaled(size, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
             framed = QPixmap(size)
@@ -126,23 +122,13 @@ class BackgroundWell(QLabel):
                 return
 
 
-# The Rate Changer's pills (owner, 2026-10-23): a rate below 0.8 or above 1.5
-# is typed instead.
 PRESET_RATES = (0.8, 0.9, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35, 1.4, 1.45, 1.5)
 
-# The Rate Changer's table. Length is derived; every other cell is the row's
-# own (owner, 2026-10-23), and the column widths are the user's to drag.
 COL_RATE, COL_BPM, COL_LENGTH, COL_PITCH, COL_OD, COL_HP, COL_NAME, COL_REMOVE = range(8)
 RATE_COLUMN_WIDTHS = {COL_RATE: 80, COL_BPM: 80, COL_LENGTH: 64, COL_PITCH: 100, COL_OD: 64, COL_HP: 64}
-# The ceiling before a chart says what its BPM is: 1000 BPM is the real one.
 DEFAULT_MAX_RATE = 100.0
-# The banner is as wide as the page, so its art is decoded wider than the
-# mappack's thumbnail.
 RATE_ART_WIDTH = 960
 
-# The typed rate and its + Add sit in a pill group of their own, reading as
-# pills: the box as a filled one, + Add in the bright ink rather than the
-# group's grey, since it is an action and not a choice.
 RATE_INPUT_STYLE = """
 QFrame#segment QDoubleSpinBox#rateInput {
     background: #2f3947; color: #e8edf3; border: 0; border-radius: 4px;
@@ -159,12 +145,9 @@ class RateRow:
     pitch: bool
     od: float
     hp: float
-    name: str | None = None  # typed in the table; None is the name template's
+    name: str | None = None
 
 
-# How often the Rate Changer asks osu! what it has selected, while it is on
-# screen. The read is five 4-byte reads once attached; a second is quick
-# enough to follow a click in song select and costs nothing between.
 OSU_POLL_MS = 1000
 
 
@@ -227,7 +210,6 @@ class TagsEdit(QPlainTextEdit):
     def fit_height(self) -> None:
         metrics = self.fontMetrics()
         per_line = max(1, self.viewport().width() // max(1, metrics.averageCharWidth()))
-        # +1 line: words wrap whole, so lines are never quite full.
         lines = -(-metadata.TAGS_LIMIT // per_line) + 1
         height = lines * metrics.lineSpacing() + 2 * self.frameWidth() + 12
         if self.minimumHeight() != height:
@@ -253,7 +235,6 @@ class OsuHotkey(QAbstractNativeEventFilter):
             return
         import ctypes
         self._user32 = ctypes.WinDLL("user32", use_last_error=True)
-        # MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, "A"
         self.registered = bool(self._user32.RegisterHotKey(None, self.ID, 0x1 | 0x4 | 0x4000, ord("A")))
         if self.registered:
             QGuiApplication.instance().installNativeEventFilter(self)
@@ -290,7 +271,6 @@ class MiscPage(QWidget):
             tr("MainWindow", "Changes here are edits like any other: Save writes them, and Ctrl+Z undoes them."))
 
         meta = self.sheet.add_section("metadata", tr("MainWindow", "Metadata"))
-        # One difficulty or all of them, as the osu-metadata tool offers.
         self.target_combo = QComboBox()
         self.target_combo.currentIndexChanged.connect(self._target_changed)
         meta.field(tr("MainWindow", "Apply to"), self.target_combo, span=2)
@@ -317,8 +297,6 @@ class MiscPage(QWidget):
         meta.add(self.apply_metadata_button, span=1)
         self.fields["Tags"].textChanged.connect(self._count_tags)
 
-        # Offset, SV and kat hitsounds on one page (owner, 2026-10-24): each is
-        # a single action over the chart, too small for a page of its own.
         timing = self.sheet.add_section("taiko", tr("MainWindow", "Taiko Utilities"))
 
         def caption(text: str) -> None:
@@ -365,7 +343,6 @@ class MiscPage(QWidget):
 
         caption(tr("MainWindow", "Kat hitsound: the difficulty being edited"))
         self.kat_sound_combo = QComboBox()
-        # Clap first: it is the kat new notes are placed as (owner, 2026-11-04).
         self.kat_sound_combo.addItem(tr("MainWindow", "Clap"), HITSOUND_CLAP)
         self.kat_sound_combo.addItem(tr("MainWindow", "Whistle"), HITSOUND_WHISTLE)
         timing.field(tr("MainWindow", "Every kat plays"), self.kat_sound_combo, tr(
@@ -430,7 +407,6 @@ class MiscPage(QWidget):
         self._build_mappack()
         self.refresh()
 
-    # -- state ----------------------------------------------------------------
 
     def _paths(self) -> list[Path]:
         return list(getattr(self.window, "song_difficulties", []) or [])
@@ -450,8 +426,6 @@ class MiscPage(QWidget):
         self.target_combo.blockSignals(True)
         self.target_combo.clear()
         self.target_combo.addItem(tr("MainWindow", "All difficulties"), None)
-        # The window's own difficulty list, names and all: parsing every file
-        # again for its Version is the cost the dropdown already paid.
         combo = getattr(self.window, "difficulty_combo", None)
         for index in range(combo.count() if combo is not None else 0):
             self.target_combo.addItem(combo.itemText(index), combo.itemData(index))
@@ -483,7 +457,6 @@ class MiscPage(QWidget):
     def _target_changed(self) -> None:
         data = self.target_combo.currentData()
         state = getattr(self.window, "state", None)
-        # "All" reads the open difficulty, as the osu-metadata tool reads the first.
         self._load_fields(Path(data) if data else (state.source_path if state is not None else None))
 
     def _load_fields(self, path: Path | None) -> None:
@@ -500,7 +473,6 @@ class MiscPage(QWidget):
         self._count_tags()
 
     def _count_tags(self) -> None:
-        # Counted as it will be written: normalised, as osu! will see it.
         count = len(" ".join(self.fields["Tags"].text().split()))
         over = count > metadata.TAGS_LIMIT
         self.tags_count.setText(tr("MainWindow", "{0} / {1} characters").format(count, metadata.TAGS_LIMIT))
@@ -518,7 +490,6 @@ class MiscPage(QWidget):
             self.window._show_chart_identity(state)
         self.window.status.setText(message)
 
-    # -- actions --------------------------------------------------------------
 
     def apply_metadata(self) -> None:
         values = metadata_values({key: edit.text() for key, edit in self.fields.items()})
@@ -578,7 +549,7 @@ class MiscPage(QWidget):
         if taken is not None:
             self.window.show_toast(tr("MainWindow", "Not written: {0} already exists.").format(taken.name))
             return
-        kbps = rankable.target_kbps(source, suffix)  # never above the source's own, nor the cap
+        kbps = rankable.target_kbps(source, suffix)
         paths = [s.source_path for s in self._states()
                  if s.document.audio_filename.casefold() == document.audio_filename.casefold()]
         self.lead_in_button.setEnabled(False)
@@ -738,25 +709,17 @@ class MiscPage(QWidget):
                 left_handed=self.mania_left.isChecked(), single_tap_bpm=single_tap_bpm,
                 finisher_single=self.mania_finisher_single.isChecked(), samples=samples)
         except (OSError, ValueError) as error:
-            # FileExistsError is an OSError: converting twice with the same
-            # options would overwrite the first, and that is refused.
             self.window.show_toast(tr("MainWindow", "Not converted: {0}").format(error))
             return
         self.window.status.setText(tr("MainWindow", "Wrote {0}. Press F5 in osu! to see it.").format(path.name))
 
-    # -- rate changer ---------------------------------------------------------
 
     def _build_rates(self) -> None:
-        # The pool is made on the first conversion, not here: one per window
-        # would start worker processes in every test that builds a window.
         self._rate_pool: ProcessPoolExecutor | None = None
         self.rate_jobs: BackgroundJobs | None = None
         self._rate_run: dict | None = None
         self.rate_rows: list[RateRow] = []
-        # The source chart's own numbers: what a new row starts from.
-        self._rate_chart = (0.0, 0, 5.0, 5.0)  # BPM, length ms, OD, HP
-        # The difficulty osu! has selected, while it has one (owner,
-        # 2026-10-23); otherwise the one being edited.
+        self._rate_chart = (0.0, 0, 5.0, 5.0)
         self._od_typing = False
         self._osu_document = None
         self._osu_background = None
@@ -767,14 +730,10 @@ class MiscPage(QWidget):
         self._osu_timer = QTimer(self)
         self._osu_timer.setInterval(OSU_POLL_MS)
         self._osu_timer.timeout.connect(self._poll_osu)
-        # Never on the offscreen platform: a test window would load whatever
-        # osu! has selected on the machine running the suite.
         if sys.platform == "win32" and QGuiApplication.platformName() == "windows":
             self._osu_timer.start()
         rates = self.sheet.add_section("rate", tr("MainWindow", "Rate Changer"),
                                        tr("MainWindow", "osu!'s selected difficulty, or else the one being edited"))
-        # Song select's banner without its seek band (owner, 2026-10-23): the
-        # same art, title and font, and nothing here plays the song.
         self.rate_banner = SongBanner(show_band=False)
         self.rate_banner.setFixedHeight(SongBanner.MIN_HEIGHT)
         self.rate_original = QLabel()
@@ -787,9 +746,6 @@ class MiscPage(QWidget):
         original_column.addWidget(self.rate_original)
         rates.field(tr("MainWindow", "Original"), original, span=2)
 
-        # One pill per rate; a rate typed below joins as a pill of its own.
-        # A pill is on while some row is at its rate, so the table's own
-        # edits and its remove button move the pills too (`_sync_rate_pills`).
         self.rate_buttons: dict[float, QPushButton] = {}
         self.rate_presets = segmented([self._rate_pill(rate) for rate in PRESET_RATES])
         self.rate_customs = segmented([])
@@ -807,8 +763,6 @@ class MiscPage(QWidget):
         self.rate_custom.lineEdit().returnPressed.connect(self.rate_add.click)
         manual = segmented([self.rate_add])
         manual.layout().insertWidget(0, self.rate_custom)
-        # A BPM to reach, for "320 from a 269 BPM map": the rate is worked
-        # out here rather than by the mapper with a calculator.
         self.rate_bpm = QDoubleSpinBox()
         self.rate_bpm.setObjectName("rateInput")
         self.rate_bpm.setRange(0.1, rate_change.MAX_BPM)
@@ -826,8 +780,6 @@ class MiscPage(QWidget):
             spin.setAlignment(Qt.AlignCenter)
             spin.setKeyboardTracking(False)
         for frame in (self.rate_presets, self.rate_customs, manual, by_bpm):
-            # The source, never styleSheet(): that is the active theme's
-            # translation, and appending to it pins these to that theme.
             frame.setStyleSheet(SEGMENT_STYLE + RATE_INPUT_STYLE)
         row = QWidget()
         layout = QHBoxLayout(row)
@@ -865,8 +817,6 @@ class MiscPage(QWidget):
             "MainWindow", "The format each rate's song is written in. Both land on the same millisecond in "
             "osu!; MP3 is what osu-trainer writes. Needs ffmpeg, without which it is WAV."))
 
-        # The name as a template (owner, 2026-10-23): "Distracting at 300BPM",
-        # "... (1.2x)" and "Distracting at 1.2x" are all this box and its chips.
         self.rate_name_template = QLineEdit(self.window.settings.string_value(
             "rates/name_template", rate_change.DEFAULT_NAME_TEMPLATE))
         self.rate_name_template.setPlaceholderText(rate_change.DEFAULT_NAME_TEMPLATE)
@@ -893,8 +843,6 @@ class MiscPage(QWidget):
         self.rate_table = QTableWidget(0, len(columns))
         self.rate_table.setHorizontalHeaderLabels(columns)
         header = self.rate_table.horizontalHeader()
-        # Dragged wider or narrower by the user (owner, 2026-10-23); the name
-        # takes what is left, and the remove button keeps its own size.
         header.setSectionResizeMode(QHeaderView.Interactive)
         header.setSectionResizeMode(COL_NAME, QHeaderView.Stretch)
         header.setSectionResizeMode(COL_REMOVE, QHeaderView.Fixed)
@@ -946,17 +894,12 @@ class MiscPage(QWidget):
         self.rate_bpm.setFixedSize(self.rate_bpm.fontMetrics().horizontalAdvance("1000.0 BPM") + 20, height)
 
     def _poll_osu(self) -> None:
-        # Only while the section is on screen, and one read at a time.
         if self._osu_polling or not self.sheet.sections["rate"].isVisible():
             return
         songs = self.window.settings.string_value("library/songs_folder", "")
         if not songs:
             return
         if self._osu_jobs is None:
-            # A thread, not the GUI: attaching scans osu!'s memory (11ms
-            # measured, up to a second when the code sits late in it), and
-            # finding osu! is not running costs ~4ms a poll. Once attached a
-            # poll is 0.024ms (2026-10-23).
             self._osu_jobs = BackgroundJobs(self)
         self._osu_polling = True
         self._osu_jobs.submit(partial(read_osu_selection, Path(songs), self._osu_key),
@@ -965,7 +908,7 @@ class MiscPage(QWidget):
     def _osu_read(self, result) -> None:
         self._osu_polling = False
         if result is not None and result[1] is None:
-            return  # the same difficulty as last time
+            return
         had = self._osu_document is not None
         self._osu_key, self._osu_document, self._osu_background = result if result is not None else (None,) * 3
         if had or self._osu_document is not None:
@@ -974,7 +917,6 @@ class MiscPage(QWidget):
     def _set_rate_source(self) -> None:
         state = getattr(self.window, "state", None)
         self._rate_document = self._osu_document or (state.document if state is not None else None)
-        # The edited chart's is decoded here: it changes once per opened map.
         image = (self._osu_background if self._osu_document is not None
                  else rate_background(self._rate_document) if self._rate_document is not None else None)
         self.rate_banner.set_art(QPixmap.fromImage(image) if image is not None else None)
@@ -988,7 +930,6 @@ class MiscPage(QWidget):
                                 rate_change.difficulty_setting(document.lines, "OverallDifficulty"),
                                 rate_change.difficulty_setting(document.lines, "HPDrainRate"))
         self.rate_custom.setMaximum(self._max_rate())
-        # A new chart: every row starts again from its numbers.
         for row in self.rate_rows:
             row.rate = min(row.rate, self._max_rate())
             row.od, row.hp = self._row_od(row.rate), self._rate_chart[3]
@@ -1015,14 +956,11 @@ class MiscPage(QWidget):
     def _sync_rate_pills(self) -> None:
         rates = {row.rate for row in self.rate_rows}
         for rate, button in self.rate_buttons.items():
-            # The pill's own signal only: it would add or remove a row again.
             button.blockSignals(True)
             button.setChecked(rate in rates)
             button.blockSignals(False)
 
     def _add_custom_rate(self, rate: float) -> None:
-        # Rounded once, here: a rate is the key of its pill, its row and its
-        # audio file, and 320/269 has no end. 4 places is 0.03 BPM at 269.
         rate = round(min(rate, self._max_rate()), rate_change.RATE_DECIMALS)
         if rate == 1.0 or rate < rate_change.MIN_RATE:
             return
@@ -1048,10 +986,6 @@ class MiscPage(QWidget):
         self._fill_rate_table()
 
     def _od_mode_changed(self) -> None:
-        # Both ways: Manual is the chart's own OD again, not the scaled one
-        # left behind (owner, 2026-10-23) -- except when a typed OD is what
-        # switched it, which must neither be undone nor have its box rebuilt
-        # under the cursor.
         if self._od_typing:
             return
         for row in self.rate_rows:
@@ -1060,10 +994,6 @@ class MiscPage(QWidget):
 
     def _row_od_typed(self, row: "RateRow", value: float) -> None:
         row.od = value
-        # A typed OD is not the scaled one any more, and Scale would say it was.
-        # Not blockSignals: the pills follow the combo by that same signal,
-        # and blocked they went on showing Scale, so the next click on Manual
-        # changed nothing and reverted nothing.
         if self.rate_od_mode.currentData():
             self._od_typing = True
             self.rate_od_mode.setCurrentIndex(0)
@@ -1077,8 +1007,6 @@ class MiscPage(QWidget):
         row.rate = round(rate, rate_change.RATE_DECIMALS)
         if self.rate_od_mode.currentData():
             row.od = self._row_od(row.rate)
-        # The box is committed by now (keyboard tracking is off), so the table
-        # is rebuilt from the rows: BPM, length, OD and name all follow.
         self._fill_rate_table()
 
     def _row_bpm_typed(self, row: "RateRow", bpm: float) -> None:
@@ -1086,7 +1014,6 @@ class MiscPage(QWidget):
             self._row_rate_typed(row, bpm / self._rate_chart[0])
 
     def _row_name_typed(self, row: "RateRow", text: str) -> None:
-        # Empty is "the template's again", not a difficulty with no name.
         row.name = text.strip() or None
 
     def _remove_rate_row(self, row: "RateRow") -> None:
@@ -1101,8 +1028,6 @@ class MiscPage(QWidget):
         document = self._rate_document
         if document is None:
             return
-        # The placeholders only: rebuilt, the table would take the focus out
-        # of the box being typed in.
         for index, row in enumerate(self.rate_rows):
             edit = self.rate_table.cellWidget(index, COL_NAME)
             if edit is not None:
@@ -1130,8 +1055,6 @@ class MiscPage(QWidget):
             self.rate_banner.set_text(values.get("Title", ""), " · ".join(part for part in (
                 values.get("Artist", ""),
                 tr("MainWindow", "mapped by {name}").format(name=creator) if creator else "") if part))
-            # Under the banner: which difficulty, then the numbers every row
-            # starts from.
             self.rate_original.setText("  ·  ".join((
                 f"<b>[{escape(values.get('Version', document.version))}]</b>",
                 tr("MainWindow", "{0:.0f} BPM  ·  {1}  ·  OD {2:g}  ·  HP {3:g}").format(bpm, _clock(length), od, hp),
@@ -1150,8 +1073,6 @@ class MiscPage(QWidget):
                 spin.setFrame(False)
                 spin.setAlignment(Qt.AlignCenter)
                 spin.setButtonSymbols(QDoubleSpinBox.NoButtons)
-                # Committed on Enter or on leaving the box, not per keystroke:
-                # "3" on the way to "320" is a 3 BPM row.
                 spin.setKeyboardTracking(False)
                 spin.setEnabled(bpm > 0 or column == COL_RATE)
                 spin.valueChanged.connect(partial(typed, row))
@@ -1178,7 +1099,6 @@ class MiscPage(QWidget):
                 table.setCellWidget(index, column, spin)
             name = QLineEdit(row.name or "")
             name.setFrame(False)
-            # The template's name shows through until one is typed over it.
             name.setPlaceholderText(self._row_version(document, replace(row, name=None))
                                     if document is not None else "")
             name.textEdited.connect(partial(self._row_name_typed, row))
@@ -1189,7 +1109,6 @@ class MiscPage(QWidget):
             remove.clicked.connect(partial(self._remove_rate_row, row))
             table.setCellWidget(index, COL_REMOVE, remove)
             table.setRowHeight(index, 34)
-        # The table is as tall as its rows: no scrolling inside a scrolling page.
         table.setFixedHeight(table.horizontalHeader().height() + 34 * max(1, len(self.rate_rows)) + 4)
         count = len(self.rate_rows)
         self.rate_button.setEnabled(document is not None and count > 0 and self._rate_run is None)
@@ -1206,8 +1125,6 @@ class MiscPage(QWidget):
     def _existing_audio(self, document, row: "RateRow") -> str | None:
         stem = rate_change.audio_name(document.audio_filename, row.rate, row.pitch, "")
         folder = document.source_path.parent
-        # The chosen format only: picking OGG and getting an old MP3 back
-        # would ignore the choice. WAV is what either becomes without ffmpeg.
         return next((stem + ext for ext in (self.rate_format.currentData(), ".wav")
                      if (folder / (stem + ext)).exists()), None)
 
@@ -1218,12 +1135,7 @@ class MiscPage(QWidget):
         document = self._rate_document
         if self._rate_run is not None or document is None or not self.rate_rows:
             return
-        # Each row's name fixed now, from the template as it stands.
         rows = [replace(row, name=self._row_version(document, row)) for row in self.rate_rows]
-        # Refused before the render rather than after it, as mania refuses:
-        # one name twice in a batch, or the original's own, would otherwise
-        # be found out a minute in, by the write.
-        # Folded, because the file names are, on Windows.
         own = metadata.read_keys(document.lines, "Metadata").get("Version", document.version).casefold()
         names = [row.name.casefold() for row in rows]
         clash = next((rows[index].name for index, name in enumerate(names)
@@ -1243,8 +1155,6 @@ class MiscPage(QWidget):
             return
         audio = {(row.rate, row.pitch): self._existing_audio(document, row) for row in rows}
         suffix = self.rate_format.currentData()
-        # A snapshot: the chart may be edited while the song renders, and what
-        # is written is the chart as it was when Create was pressed.
         self._rate_run = {"document": copy.deepcopy(document), "rows": rows, "audio": audio, "format": suffix,
                           "failed": None, "decoder": None}
         self.rate_button.setEnabled(False)
@@ -1252,7 +1162,7 @@ class MiscPage(QWidget):
         if not missing:
             self._finish_rates()
             return
-        self.rate_progress.setRange(0, 0)  # busy until the decode is in
+        self.rate_progress.setRange(0, 0)
         self.rate_progress.setFormat(tr("MainWindow", "Reading the song…"))
         self.rate_progress.setVisible(True)
         self._rate_run["decoder"] = self._decode_song(
@@ -1260,10 +1170,8 @@ class MiscPage(QWidget):
 
     def _render_rates(self, pcm: bytes, missing: list[tuple[float, bool]]) -> None:
         run = self._rate_run
-        run.pop("decoder")  # deleted by _decode_song once it finished
+        run.pop("decoder")
         if self.rate_jobs is None:
-            # Three, as the test suite runs three: more made the owner's
-            # machine lag while he was using it (2026-10-08).
             self._rate_pool = ProcessPoolExecutor(max_workers=3)
             self.rate_jobs = BackgroundJobs(self, executor=self._rate_pool)
         run["left"] = len(missing)
@@ -1310,7 +1218,7 @@ class MiscPage(QWidget):
         for row in run["rows"]:
             audio_file = run["audio"][(row.rate, row.pitch)]
             if audio_file is None:
-                continue  # its render failed, and a chart without its song is no use
+                continue
             try:
                 written.append(rate_change.write(run["document"], row.rate, row.pitch, audio_file,
                                                  od=row.od, hp=row.hp, version=row.name))
@@ -1323,16 +1231,12 @@ class MiscPage(QWidget):
             self.window.status.setText(tr("MainWindow", "Wrote {0} difficulties. Press F5 in osu! to see them.")
                                        .format(len(written)))
 
-    # -- mappack --------------------------------------------------------------
 
     def _build_mappack(self) -> None:
         self.pack_entries: list[mappack.Entry] = []
         self.pack_background: Path | None = None
         self._pack_creators: dict[Path, str] = {}
-        self.pack_source: Path | None = None  # the pack loaded for editing, if any
-        # Read once when a difficulty is added: (length, its .osu and audio,
-        # its own background). Re-parsing every row per keystroke in Title
-        # was 28ms a difficulty, 562ms a key with 20 of them.
+        self.pack_source: Path | None = None
         self._pack_info: dict[Path, tuple[int, dict[Path, int], dict[Path, int]]] = {}
         pack = self.sheet.add_section("mappack", tr("MainWindow", "Mappack Creator"),
                                       tr("MainWindow", "Difficulties from any set, as one new set"))
@@ -1386,7 +1290,6 @@ class MiscPage(QWidget):
             [tr("MainWindow", "Difficulty name in the pack"), tr("MainWindow", "From")])
         header = self.pack_table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.Stretch)
-        # The source folder is long and secondary: elided, the whole path in its tooltip.
         header.setSectionResizeMode(1, QHeaderView.Interactive)
         self.pack_table.setColumnWidth(1, 280)
         self.pack_table.verticalHeader().setVisible(False)
@@ -1396,16 +1299,12 @@ class MiscPage(QWidget):
         self.pack_table.currentCellChanged.connect(lambda *_: self._show_original_background())
         pack.add(self.pack_table, span=2)
 
-        # The selected difficulty's own background beside the pack's: with
-        # "Use original background" the left one is what that row gets.
         self.pack_original = BackgroundWell(drops=False)
         self.pack_well = BackgroundWell()
         self.pack_well.dropped.connect(lambda path: self._set_pack_background(Path(path)))
         images = QWidget()
         images_row = QHBoxLayout(images)
         images_row.setContentsMargins(0, 0, 0, 0)
-        # Top-aligned, and the strip takes the cell's height: the Tags box
-        # beside them sets the row's, and the grid centres anything shorter.
         images.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
         images_row.addWidget(self.pack_original, 0, Qt.AlignTop)
         images_row.addWidget(self.pack_well, 0, Qt.AlignTop)
@@ -1414,16 +1313,11 @@ class MiscPage(QWidget):
             "MainWindow", "Left: the selected difficulty's own background. Right: one image for "
             "every difficulty; without one, each keeps its own. Identical files are stored once, "
             "whichever difficulties use them."))
-        # The pack's tags in one place, for the Delete difficulty: it is the
-        # one the set is submitted from, so its tags are what the set is
-        # searched by. Filled as difficulties come in, and the user's to edit.
         self.pack_tags = TagsEdit()
         self.pack_tags.textChanged.connect(self._update_pack)
         pack.field(tr("MainWindow", "Tags"), self.pack_tags, tr(
             "MainWindow", "Every difficulty's tags, each word once, collected as they are added. "
             "Edit them freely; the \"Delete\" difficulty is written with exactly these."))
-        # A row of its own, not inside the field: the field's box is
-        # transparent all the way down, and a button in it lost its body.
         well_buttons = QWidget()
         well_row = QHBoxLayout(well_buttons)
         well_row.setContentsMargins(0, 0, 0, 0)
@@ -1575,9 +1469,6 @@ class MiscPage(QWidget):
             version = metadata.read_keys(parse_osu(path).lines, "Metadata").get("Version", path.stem)
             self.add_difficulty(path, version)
         if delete is not None:
-            # Delete's tags are the list as the user last edited it: merging
-            # every difficulty's back in would restore a tag they removed,
-            # and the next Update would write it again.
             self.pack_tags.setPlainText(mappack.merge_tags("", delete_tags))
         self.window.show_toast(tr("MainWindow", "Loaded {0}: {1} difficulties.").format(
             Path(folder).name, len(self.pack_entries)))
@@ -1588,7 +1479,6 @@ class MiscPage(QWidget):
             folder, _ = osu_memory.current_difficulty()
             folder = Path(songs) / folder if songs else None
         except osu_memory.OsuNotFound:
-            # Without osu!, or off Windows: pick the pack's folder instead.
             chosen = QFileDialog.getExistingDirectory(self, tr("MainWindow", "Load osu!'s current pack"), songs)
             if not chosen:
                 return
@@ -1622,7 +1512,6 @@ class MiscPage(QWidget):
         if on:
             self.pack_tags.setPlainText(mappack.merge_tags(self.pack_tags.toPlainText(), creators))
         else:
-            # ponytail: also drops a mapper's name that a difficulty had tagged itself.
             gone = {word.lower() for word in creators.split()}
             self.pack_tags.setPlainText(" ".join(w for w in self.pack_tags.toPlainText().split() if w.lower() not in gone))
 
@@ -1688,7 +1577,6 @@ class MiscPage(QWidget):
         self.pack_size.setValue(min(limit, total) // 1024)
         self.pack_size.setFormat(tr("MainWindow", "{0:.1f} of {1:.0f} MB").format(total / mb, limit / mb))
         count = len(self.pack_entries) + self.pack_delete.isChecked()
-        # Counted as written: normalised, as osu! will see it.
         tags_length = len(" ".join(self.pack_tags.toPlainText().split()))
         tags_over = self.pack_delete.isChecked() and tags_length > metadata.TAGS_LIMIT
         self.pack_tags.setEnabled(self.pack_delete.isChecked())
@@ -1728,7 +1616,6 @@ class MiscPage(QWidget):
             self.window.show_toast(tr("MainWindow", "The pack was not created: {0}").format(error))
             return
         if update:
-            # Every row pointed into the old folder, now in the Recycle Bin.
             self.load_pack(report.folder)
         lines = [tr("MainWindow", "Created {0} ({1:.1f} MB). Press F5 in osu! to see it.").format(
                      report.folder.name, report.total_bytes / mappack.MB),

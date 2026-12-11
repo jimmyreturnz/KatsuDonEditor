@@ -8118,7 +8118,7 @@ class MainWindow(QMainWindow):
         if not commands:
             return
         state.history.push(CompositeCommand(commands, "curve_rewrite"), state, allow_merge=True)
-        self._refresh_difficulty_sv_views(difficulty_path)
+        self._refresh_difficulty_sv_views(difficulty_path, value_only=True)
 
     def _brush_function(self) -> str:
         """The curve Generate SV last used: the brush draws what the dialog does."""

@@ -1,8 +1,8 @@
 """What a green line's SV drag and a volume drag refresh, and what they skip.
 
-Both drags run `_edit_sv_point` / `_edit_volume_point` once per mouse-move
-pixel. They change one line's SV multiplier or its volume and nothing else, so
-two pieces of the general timing-edit refresh are skipped for them:
+These drags run `_edit_sv_point` / `_edit_volume_point` / `_rewrite_curve`
+(a picked curve's handle) once per mouse-move pixel. They change SV multipliers
+or a volume and nothing else, so two pieces of the general timing-edit refresh are skipped for them:
 
 * the timing overview bars, which draw kiai, bookmarks and where each line
   sits -- never its SV or its volume (on a 10,000-line map this was the
@@ -102,6 +102,19 @@ class ValueDragRefreshTests(unittest.TestCase):
         self.window._edit_volume_point(self.path, point.uid, 35)
         self.assertEqual(point.volume, 35)
         self.assertEqual(calls, [])
+
+    def test_a_curve_drag_does_not_rebuild_the_timing_bars(self):
+        calls = self._bar_reloads()
+        point = self._green()
+        before = point.sv_multiplier
+        self.sent.clear()
+        for factor in (1.5, 1.75, 2.0):
+            self.window._rewrite_curve(self.path, [(point.uid, round(before * factor, 4))])
+        self.assertAlmostEqual(point.sv_multiplier, round(before * 2.0, 4), places=6)
+        self.assertEqual(calls, [])
+        self.assertEqual(self.sent, [], "sent on every pixel of a paused curve drag")
+        self._wait(gui.MainWindow.HITSOUND_RESCHEDULE_DELAY_MS + 150)
+        self.assertEqual(len(self.sent), 1)
 
     def test_an_edit_that_moves_a_line_still_rebuilds_them(self):
         calls = self._bar_reloads()

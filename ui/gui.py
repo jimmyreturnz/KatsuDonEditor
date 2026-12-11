@@ -38,6 +38,7 @@ from ui.motion import (
     SegmentGlide,
 )
 from ui.smooth_scroll import reduced_motion, smooth
+from ui.tutorial import TUTORIAL_SEEN_KEY, default_steps, show_tutorial
 from ui.config_sheet import SEGMENT_STYLE, scrub_label, control_stylesheet, segmented
 from audio.audio_engine import DEFAULT_HITSOUND_OFFSET_MS, WHEEL_SEEK_HOLD_MS, TrackPlayer
 from library.skin import TaikoSkin, skins_root
@@ -2585,6 +2586,8 @@ class MainWindow(QMainWindow):
         QApplication.instance().focusChanged.connect(self._editor_view_focus_changed)
 
         self._library = LibraryPageController(self)
+        # The tour's overlay while it is up (show_tutorial).
+        self._tutorial = None
         # Which difficulty each gimmick session edits, and the timing snapshot
         # its snaps and scroll are anchored to. Read once, kept for the session.
         self._gimmick_pairings: dict[str, GimmickPairing] = load_index(self._gimmick_index_path())
@@ -3302,6 +3305,7 @@ class MainWindow(QMainWindow):
         header.setContentsMargins(0, 0, 0, 0)
 
         open_button = QPushButton(tr("MainWindow", "Open .osu"))
+        self.open_map_button = open_button
         open_button.clicked.connect(self.open_map)
         open_button.setFocusPolicy(Qt.NoFocus)
         header.addWidget(open_button)
@@ -3378,6 +3382,16 @@ class MainWindow(QMainWindow):
         self.settings_button.setProperty("role", "ghost")
         self.settings_button.setFocusPolicy(Qt.NoFocus)
         self.settings_button.clicked.connect(self.open_settings)
+        # The first-run tour, again on demand. Beside Settings, outside the
+        # header's sideways scroll, so it is never scrolled out of reach.
+        self.tutorial_button = QPushButton("?")
+        self.tutorial_button.setObjectName("tutorialButton")
+        self.tutorial_button.setToolTip(tr("MainWindow", "Show the tour of the app again"))
+        self.tutorial_button.setAccessibleName(tr("MainWindow", "Tour"))
+        self.tutorial_button.setProperty("role", "ghost")
+        self.tutorial_button.setFocusPolicy(Qt.NoFocus)
+        self.tutorial_button.clicked.connect(self.show_tutorial)
+        header.addWidget(self.tutorial_button)
         header.addWidget(self.settings_button)
 
         # Songs (the library browser you start on and Esc back to), then
@@ -3507,6 +3521,29 @@ class MainWindow(QMainWindow):
             QTabBar::tab:selected { background: #f3a6bd; color: #17191f; }
             """
         )
+
+    def show_tutorial(self) -> None:
+        """The tour of the window (`ui/tutorial.py`), from its first step.
+
+        Stays on the current page: leaving the Editor for Songs closes the
+        open chart, which a help button must never do. A step whose control
+        is on another page is shown centred instead. A second press while it
+        is up does nothing rather than stacking two. Marked as seen however it
+        is closed, so it opens by itself once.
+        """
+        if self._tutorial is not None:
+            return
+
+        def closed() -> None:
+            self._tutorial = None
+            self.settings.set_value(TUTORIAL_SEEN_KEY, True)
+
+        self._tutorial = show_tutorial(self, default_steps(self), closed)
+
+    def maybe_show_tutorial(self) -> None:
+        """The tour, once: the first time the app opens."""
+        if not self.settings.bool_value(TUTORIAL_SEEN_KEY, False):
+            self.show_tutorial()
 
     def _build_status_bar(self) -> None:
         """Status message on the left, the current page's session settings
@@ -11976,6 +12013,9 @@ def main() -> None:
     else:
         window.showMaximized()
     window._library.start()
+    # After the first-run Songs-folder prompt, and a beat after the window
+    # has painted, so the tour points at a laid-out window.
+    QTimer.singleShot(400, window.maybe_show_tutorial)
     if update_failure:
         QMessageBox.warning(
             window,

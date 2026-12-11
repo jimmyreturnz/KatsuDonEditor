@@ -9110,6 +9110,36 @@ class MainWindow(QMainWindow):
                 break
         return self.state
 
+    # How long a paused SV/volume drag may leave the hitsound schedule behind.
+    # Nothing plays while paused, so this only bounds the work: one rebuild
+    # after the drag settles instead of one per mouse-move pixel.
+    HITSOUND_RESCHEDULE_DELAY_MS = 120
+
+    def _is_playing(self) -> bool:
+        player = getattr(self, "player", None)
+        return player is not None and player.playbackState() == QMediaPlayer.PlayingState
+
+    def _defer_hitsound_reschedule(self) -> None:
+        self._hitsound_reschedule_pending = True
+        timer = getattr(self, "_hitsound_reschedule_timer", None)
+        if timer is None:
+            timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.timeout.connect(self._flush_hitsound_reschedule)
+            self._hitsound_reschedule_timer = timer
+        timer.start(self.HITSOUND_RESCHEDULE_DELAY_MS)
+
+    def _flush_hitsound_reschedule(self) -> None:
+        """Send a schedule a paused drag left pending; a no-op otherwise."""
+        if not getattr(self, "_hitsound_reschedule_pending", False):
+            return
+        self._hitsound_reschedule_pending = False
+        timer = getattr(self, "_hitsound_reschedule_timer", None)
+        if timer is not None:
+            timer.stop()
+        # Whichever difficulty is heard *now*: focus may have moved since.
+        self._apply_hitsound_source()
+
     def _apply_hitsound_source(self) -> None:
         """Point the mixer at whichever difficulty is meant to be heard.
 
@@ -9140,6 +9170,7 @@ class MainWindow(QMainWindow):
             if self._doc_cache.get("hitsounds_scheduled"):
                 return
             self._doc_cache["hitsounds_scheduled"] = True
+        self._hitsound_reschedule_pending = False
         self.hitsounds.set_schedule(
             state.document.hit_objects, state.document.timing_points,
             state.document.slider_multiplier)
@@ -9240,7 +9271,7 @@ class MainWindow(QMainWindow):
             EditTimingPoint(uid, {"beat_length": (point.beat_length, new_beat_length)}),
             state, allow_merge=True,
         )
-        self._refresh_difficulty_sv_views(difficulty_path)
+        self._refresh_difficulty_sv_views(difficulty_path, value_only=True)
 
     def _edit_volume_point(self, difficulty_path: Path, uid: int, new_volume: int) -> None:
         """Vertical drag in the Kiai and Sound Volume layer: hitsound volume.
@@ -9263,7 +9294,7 @@ class MainWindow(QMainWindow):
             EditTimingPoint(uid, {"volume": (point.volume, volume)}),
             state, allow_merge=True,
         )
-        self._refresh_difficulty_sv_views(difficulty_path)
+        self._refresh_difficulty_sv_views(difficulty_path, value_only=True)
 
     def _type_volume_point(self, difficulty_path: Path, uid: int) -> None:
         """Double click in that layer: type the volume instead of dragging it."""
@@ -9731,8 +9762,18 @@ class MainWindow(QMainWindow):
         state.history.push(CompositeCommand(commands, "generate_volume"), state)
         self._refresh_difficulty_sv_views(difficulty_path)
 
-    def _refresh_difficulty_sv_views(self, difficulty_path: Path) -> None:
-        """Re-read timing points into every open SV view of this difficulty after an edit."""
+    def _refresh_difficulty_sv_views(self, difficulty_path: Path, value_only: bool = False) -> None:
+        """Re-read timing points into every open SV view of this difficulty after an edit.
+
+        `value_only` is for the two drags that change nothing but a line's SV
+        multiplier or its volume (`_edit_sv_point`, `_edit_volume_point`).
+        Those run once per mouse-move pixel, and on a gimmick map the timing
+        bars' rebuild was the biggest share of each one -- for nothing, since
+        the bars draw kiai, bookmarks and where each line sits, never its SV
+        or volume. While paused the hitsound schedule is also left to catch up
+        a moment after the drag rather than being rebuilt on every pixel;
+        pressing Play sends it first, so nothing is ever heard stale.
+        """
         with self._refresh_cycle():
             state = self._states.get(difficulty_path)
             if state is None:
@@ -9761,8 +9802,11 @@ class MainWindow(QMainWindow):
             # audible at once, since hearing it is how you tell you have set it
             # right.
             if self._hitsound_state() is state:
-                self._reschedule_hitsounds(state)
-            if self.state is state:
+                if value_only and not self._is_playing():
+                    self._defer_hitsound_reschedule()
+                else:
+                    self._reschedule_hitsounds(state)
+            if self.state is state and not value_only:
                 self._reload_timing_bars(state)
 
     def _close_editor_view(self, frame: EditorViewFrame) -> None:
@@ -11304,6 +11348,9 @@ class MainWindow(QMainWindow):
             # audio while play() is still setting itself up and counting that
             # setup as elapsed song time is what put the playhead ahead of the
             # music for the first second of every resume.
+            # A paused SV/volume drag may have left the schedule a beat
+            # behind on purpose; it has to be exact before the first sample.
+            self._flush_hitsound_reschedule()
             self._set_views_playing(True)
             self.player.play()
             self.audio_anchor_clock.restart()

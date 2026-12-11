@@ -161,3 +161,26 @@ class ValueDragRefreshTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RimRidesThePlaybackFramesTests(unittest.TestCase):
+    """The focused view's rim ticks inside the render loop while playing."""
+
+    def test_playing_hands_the_rim_to_the_render_loop(self):
+        from ui.motion import RimClock
+        window = gui.MainWindow()
+        self.addCleanup(_delete_window, window)
+        self.addCleanup(window.close)
+        clock = RimClock.shared()
+        window._set_views_playing(True)
+        self.assertTrue(clock._driven)
+        window._set_views_playing(False)
+        self.assertFalse(clock._driven)
+
+    def test_closing_mid_song_gives_the_rim_its_timer_back(self):
+        from ui.motion import RimClock
+        window = gui.MainWindow()
+        self.addCleanup(_delete_window, window)
+        window._set_views_playing(True)
+        window.close()
+        self.assertFalse(RimClock.shared()._driven)

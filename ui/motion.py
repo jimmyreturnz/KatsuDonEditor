@@ -48,6 +48,15 @@ class RimClock(QObject):
         self._timer.setInterval(RIM_FRAME_MS)
         self._timer.timeout.connect(self._tick)
         self._subscribers: list = []
+        # While the song plays, every view under a rim is repainted each frame
+        # anyway. A rim tick on its own timer landed between those frames and
+        # made Qt repaint the whole chart beneath the 2px rim a second time --
+        # about 30 extra full repaints a second of the focused view. Driven,
+        # the rim ticks from the render loop instead (`drive`), inside the
+        # same event-loop pass as the frame, so both reach the screen in one
+        # paint.
+        self._driven = False
+        self._last_tick_ms = -RIM_FRAME_MS
 
     @classmethod
     def shared(cls) -> "RimClock":
@@ -65,8 +74,30 @@ class RimClock(QObject):
     def subscribe(self, callback) -> None:
         if callback not in self._subscribers:
             self._subscribers.append(callback)
-        if not reduced_motion() and not self._timer.isActive():
+        if not self._driven and not reduced_motion() and not self._timer.isActive():
             self._timer.start()
+
+    def set_driven(self, driven: bool) -> None:
+        """Hand the ticking to a caller's own frame loop (True), or back to
+        this clock's timer (False). See `__init__`."""
+        driven = bool(driven)
+        if driven == self._driven:
+            return
+        self._driven = driven
+        if driven:
+            self._timer.stop()
+        elif self._subscribers and not reduced_motion():
+            self._timer.start()
+
+    def drive(self) -> None:
+        """One frame of the caller's loop: ticks at most every RIM_FRAME_MS,
+        so a 240Hz loop does not quadruple the rim's own work."""
+        if not self._driven or not self._subscribers or reduced_motion():
+            return
+        now = self._elapsed.elapsed()
+        if now - self._last_tick_ms < RIM_FRAME_MS:
+            return
+        self._tick()
 
     def unsubscribe(self, callback) -> None:
         if callback in self._subscribers:
@@ -75,6 +106,7 @@ class RimClock(QObject):
             self._timer.stop()
 
     def _tick(self) -> None:
+        self._last_tick_ms = self._elapsed.elapsed()
         for callback in list(self._subscribers):
             try:
                 callback()

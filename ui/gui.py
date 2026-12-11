@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
 )
 
 from ui.motion import (
-    SEGMENT_GLIDE_STYLE, HoverSheen, PageSlide, PlayPauseGlyph, PressRipple, ReorderDrag,
+    SEGMENT_GLIDE_STYLE, HoverSheen, PageSlide, PlayPauseGlyph, PressRipple, ReorderDrag, RimClock,
     SegmentGlide,
 )
 from ui.smooth_scroll import reduced_motion, smooth
@@ -4366,6 +4366,8 @@ class MainWindow(QMainWindow):
             if self._vblank is not None:
                 self._vblank.stop()
                 self._vblank = None
+            # Nothing drives the rims any more: back to their own timer.
+            RimClock.shared().set_driven(False)
             self.info_timer.stop()
             self.settings.set_value("fancy/dock_state", self.fancy_docks.saveState())
             self.settings.set_value("window/geometry", self.saveGeometry())
@@ -11324,6 +11326,9 @@ class MainWindow(QMainWindow):
         self.timeline.is_playing = playing
         for view in (self._chart_views + self._sv_views + self._gameplay_views):
             view.is_playing = playing
+        # The focused view's rim rides the render loop while the views repaint
+        # every frame anyway (`RimClock.set_driven`).
+        RimClock.shared().set_driven(playing)
 
     def toggle_playback(self) -> None:
         if (
@@ -11645,6 +11650,9 @@ class MainWindow(QMainWindow):
         # their own paths (seek_audio, refresh_notes), never through this one.
         if position==self._last_broadcast_position:return
         self._last_broadcast_position=position
+        # Only on a frame that moves the views, so the rim's overlay update
+        # always joins their repaint instead of costing one of its own.
+        RimClock.shared().drive()
         # Nothing here makes a sound any more. The notes are mixed into the
         # music stream a grain at a time (`audio_engine.HitsoundMixer`), so a
         # frame that renders late, early or not at all cannot move them.

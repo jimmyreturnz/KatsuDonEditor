@@ -34,10 +34,11 @@ from PySide6.QtWidgets import (
 )
 
 from ui.motion import (
-    SEGMENT_GLIDE_STYLE, HoverSheen, PageSlide, PlayPauseGlyph, PressRipple, ReorderDrag,
+    SEGMENT_GLIDE_STYLE, HoverSheen, PageSlide, PlayPauseGlyph, PressRipple, ReorderDrag, RimClock,
     SegmentGlide,
 )
 from ui.smooth_scroll import reduced_motion, smooth
+from ui.tutorial import TUTORIAL_SEEN_KEY, default_steps, show_tutorial
 from ui.config_sheet import SEGMENT_STYLE, scrub_label, control_stylesheet, segmented
 from audio.audio_engine import DEFAULT_HITSOUND_OFFSET_MS, WHEEL_SEEK_HOLD_MS, TrackPlayer
 from library.skin import TaikoSkin, skins_root
@@ -2585,6 +2586,8 @@ class MainWindow(QMainWindow):
         QApplication.instance().focusChanged.connect(self._editor_view_focus_changed)
 
         self._library = LibraryPageController(self)
+        # The tour's overlay while it is up (show_tutorial).
+        self._tutorial = None
         # Which difficulty each gimmick session edits, and the timing snapshot
         # its snaps and scroll are anchored to. Read once, kept for the session.
         self._gimmick_pairings: dict[str, GimmickPairing] = load_index(self._gimmick_index_path())
@@ -2657,6 +2660,10 @@ class MainWindow(QMainWindow):
         self.latest_audio_position = 0.0
         self._source_report_clock = QElapsedTimer()
         self._source_report_clock.start()
+        # How old that report already was when it arrived -- see
+        # _player_position_changed. Zero whenever the base is set here rather
+        # than by a report (play, seek, rate change), since then "now" is exact.
+        self._source_report_age_ms = 0.0
         # Seeks sent to the engine whose report has not come back yet, oldest
         # first. The engine reports every seek with its exact target, in order,
         # so a report matching the oldest is that seek's echo -- and stale if a
@@ -3298,6 +3305,7 @@ class MainWindow(QMainWindow):
         header.setContentsMargins(0, 0, 0, 0)
 
         open_button = QPushButton(tr("MainWindow", "Open .osu"))
+        self.open_map_button = open_button
         open_button.clicked.connect(self.open_map)
         open_button.setFocusPolicy(Qt.NoFocus)
         header.addWidget(open_button)
@@ -3374,6 +3382,16 @@ class MainWindow(QMainWindow):
         self.settings_button.setProperty("role", "ghost")
         self.settings_button.setFocusPolicy(Qt.NoFocus)
         self.settings_button.clicked.connect(self.open_settings)
+        # The first-run tour, again on demand. Beside Settings, outside the
+        # header's sideways scroll, so it is never scrolled out of reach.
+        self.tutorial_button = QPushButton("?")
+        self.tutorial_button.setObjectName("tutorialButton")
+        self.tutorial_button.setToolTip(tr("MainWindow", "Show the tour of the app again"))
+        self.tutorial_button.setAccessibleName(tr("MainWindow", "Tour"))
+        self.tutorial_button.setProperty("role", "ghost")
+        self.tutorial_button.setFocusPolicy(Qt.NoFocus)
+        self.tutorial_button.clicked.connect(self.show_tutorial)
+        header.addWidget(self.tutorial_button)
         header.addWidget(self.settings_button)
 
         # Songs (the library browser you start on and Esc back to), then
@@ -3503,6 +3521,29 @@ class MainWindow(QMainWindow):
             QTabBar::tab:selected { background: #f3a6bd; color: #17191f; }
             """
         )
+
+    def show_tutorial(self) -> None:
+        """The tour of the window (`ui/tutorial.py`), from its first step.
+
+        Stays on the current page: leaving the Editor for Songs closes the
+        open chart, which a help button must never do. A step whose control
+        is on another page is shown centred instead. A second press while it
+        is up does nothing rather than stacking two. Marked as seen however it
+        is closed, so it opens by itself once.
+        """
+        if self._tutorial is not None:
+            return
+
+        def closed() -> None:
+            self._tutorial = None
+            self.settings.set_value(TUTORIAL_SEEN_KEY, True)
+
+        self._tutorial = show_tutorial(self, default_steps(self), closed)
+
+    def maybe_show_tutorial(self) -> None:
+        """The tour, once: the first time the app opens."""
+        if not self.settings.bool_value(TUTORIAL_SEEN_KEY, False):
+            self.show_tutorial()
 
     def _build_status_bar(self) -> None:
         """Status message on the left, the current page's session settings
@@ -4366,6 +4407,8 @@ class MainWindow(QMainWindow):
             if self._vblank is not None:
                 self._vblank.stop()
                 self._vblank = None
+            # Nothing drives the rims any more: back to their own timer.
+            RimClock.shared().set_driven(False)
             self.info_timer.stop()
             self.settings.set_value("fancy/dock_state", self.fancy_docks.saveState())
             self.settings.set_value("window/geometry", self.saveGeometry())
@@ -9110,6 +9153,36 @@ class MainWindow(QMainWindow):
                 break
         return self.state
 
+    # How long a paused SV/volume drag may leave the hitsound schedule behind.
+    # Nothing plays while paused, so this only bounds the work: one rebuild
+    # after the drag settles instead of one per mouse-move pixel.
+    HITSOUND_RESCHEDULE_DELAY_MS = 120
+
+    def _is_playing(self) -> bool:
+        player = getattr(self, "player", None)
+        return player is not None and player.playbackState() == QMediaPlayer.PlayingState
+
+    def _defer_hitsound_reschedule(self) -> None:
+        self._hitsound_reschedule_pending = True
+        timer = getattr(self, "_hitsound_reschedule_timer", None)
+        if timer is None:
+            timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.timeout.connect(self._flush_hitsound_reschedule)
+            self._hitsound_reschedule_timer = timer
+        timer.start(self.HITSOUND_RESCHEDULE_DELAY_MS)
+
+    def _flush_hitsound_reschedule(self) -> None:
+        """Send a schedule a paused drag left pending; a no-op otherwise."""
+        if not getattr(self, "_hitsound_reschedule_pending", False):
+            return
+        self._hitsound_reschedule_pending = False
+        timer = getattr(self, "_hitsound_reschedule_timer", None)
+        if timer is not None:
+            timer.stop()
+        # Whichever difficulty is heard *now*: focus may have moved since.
+        self._apply_hitsound_source()
+
     def _apply_hitsound_source(self) -> None:
         """Point the mixer at whichever difficulty is meant to be heard.
 
@@ -9140,6 +9213,7 @@ class MainWindow(QMainWindow):
             if self._doc_cache.get("hitsounds_scheduled"):
                 return
             self._doc_cache["hitsounds_scheduled"] = True
+        self._hitsound_reschedule_pending = False
         self.hitsounds.set_schedule(
             state.document.hit_objects, state.document.timing_points,
             state.document.slider_multiplier)
@@ -9240,7 +9314,7 @@ class MainWindow(QMainWindow):
             EditTimingPoint(uid, {"beat_length": (point.beat_length, new_beat_length)}),
             state, allow_merge=True,
         )
-        self._refresh_difficulty_sv_views(difficulty_path)
+        self._refresh_difficulty_sv_views(difficulty_path, value_only=True)
 
     def _edit_volume_point(self, difficulty_path: Path, uid: int, new_volume: int) -> None:
         """Vertical drag in the Kiai and Sound Volume layer: hitsound volume.
@@ -9263,7 +9337,7 @@ class MainWindow(QMainWindow):
             EditTimingPoint(uid, {"volume": (point.volume, volume)}),
             state, allow_merge=True,
         )
-        self._refresh_difficulty_sv_views(difficulty_path)
+        self._refresh_difficulty_sv_views(difficulty_path, value_only=True)
 
     def _type_volume_point(self, difficulty_path: Path, uid: int) -> None:
         """Double click in that layer: type the volume instead of dragging it."""
@@ -9731,8 +9805,18 @@ class MainWindow(QMainWindow):
         state.history.push(CompositeCommand(commands, "generate_volume"), state)
         self._refresh_difficulty_sv_views(difficulty_path)
 
-    def _refresh_difficulty_sv_views(self, difficulty_path: Path) -> None:
-        """Re-read timing points into every open SV view of this difficulty after an edit."""
+    def _refresh_difficulty_sv_views(self, difficulty_path: Path, value_only: bool = False) -> None:
+        """Re-read timing points into every open SV view of this difficulty after an edit.
+
+        `value_only` is for the two drags that change nothing but a line's SV
+        multiplier or its volume (`_edit_sv_point`, `_edit_volume_point`).
+        Those run once per mouse-move pixel, and on a gimmick map the timing
+        bars' rebuild was the biggest share of each one -- for nothing, since
+        the bars draw kiai, bookmarks and where each line sits, never its SV
+        or volume. While paused the hitsound schedule is also left to catch up
+        a moment after the drag rather than being rebuilt on every pixel;
+        pressing Play sends it first, so nothing is ever heard stale.
+        """
         with self._refresh_cycle():
             state = self._states.get(difficulty_path)
             if state is None:
@@ -9761,8 +9845,11 @@ class MainWindow(QMainWindow):
             # audible at once, since hearing it is how you tell you have set it
             # right.
             if self._hitsound_state() is state:
-                self._reschedule_hitsounds(state)
-            if self.state is state:
+                if value_only and not self._is_playing():
+                    self._defer_hitsound_reschedule()
+                else:
+                    self._reschedule_hitsounds(state)
+            if self.state is state and not value_only:
                 self._reload_timing_bars(state)
 
     def _close_editor_view(self, frame: EditorViewFrame) -> None:
@@ -11250,7 +11337,7 @@ class MainWindow(QMainWindow):
         # it on the old rate first, then let the new one run from there.
         rate=float(rate)
         self.latest_audio_position=self._source_clock_position()
-        self._source_report_clock.restart()
+        self._restart_source_clock()
         self.audio_anchor_position=self._predicted_audio_position();self.audio_anchor_clock.restart()
         self._last_predicted_position=self.audio_anchor_position
         self.player.setPlaybackRate(rate)
@@ -11280,6 +11367,9 @@ class MainWindow(QMainWindow):
         self.timeline.is_playing = playing
         for view in (self._chart_views + self._sv_views + self._gameplay_views):
             view.is_playing = playing
+        # The focused view's rim rides the render loop while the views repaint
+        # every frame anyway (`RimClock.set_driven`).
+        RimClock.shared().set_driven(playing)
 
     def toggle_playback(self) -> None:
         if (
@@ -11304,10 +11394,13 @@ class MainWindow(QMainWindow):
             # audio while play() is still setting itself up and counting that
             # setup as elapsed song time is what put the playhead ahead of the
             # music for the first second of every resume.
+            # A paused SV/volume drag may have left the schedule a beat
+            # behind on purpose; it has to be exact before the first sample.
+            self._flush_hitsound_reschedule()
             self._set_views_playing(True)
             self.player.play()
             self.audio_anchor_clock.restart()
-            self._source_report_clock.restart()
+            self._restart_source_clock()
             self._last_predicted_position=self.audio_anchor_position
             self._awaiting_rate_report=False
             self.play_button.setText(tr("MainWindow", "Pause"))
@@ -11325,7 +11418,7 @@ class MainWindow(QMainWindow):
         which is a third of the screen at the 20ms zoom floor.
         """
         position=max(0.0,float(position)); self.audio_anchor_position=position; self.latest_audio_position=position
-        self.audio_anchor_clock.restart(); self._source_report_clock.restart(); self._last_predicted_position=position
+        self.audio_anchor_clock.restart(); self._restart_source_clock(); self._last_predicted_position=position
         self._awaiting_rate_report=False
         # No hitsound cursor to move: `TimeStretcher.reset` drops the mixer's
         # voices and watermark with the overlap tail, so the seek below is the
@@ -11434,6 +11527,12 @@ class MainWindow(QMainWindow):
         self.timeline_info.setText(
             f"{self._info_prefix}{format_time(value)}{self._info_suffix}")
 
+    def _restart_source_clock(self) -> None:
+        """Base the source clock on `latest_audio_position` *now*: set here,
+        not by a report, so it carries no report age."""
+        self._source_report_clock.restart()
+        self._source_report_age_ms = 0.0
+
     def _source_clock_position(self) -> float:
         """osu!'s framedSourceClock: the last backend report, extrapolated
         forward by elapsed real time * rate while playing.
@@ -11445,7 +11544,11 @@ class MainWindow(QMainWindow):
         """
         position = float(self.latest_audio_position)
         if self.player.playbackState() == QMediaPlayer.PlayingState:
-            position += self._source_report_clock.nsecsElapsed() / 1_000_000.0 * self.player.playbackRate()
+            # From when the engine *read* the position, not when its report
+            # reached this thread: the report's age on arrival is part of the
+            # real time that has passed since (`_player_position_changed`).
+            elapsed_ms = self._source_report_clock.nsecsElapsed() / 1_000_000.0 + self._source_report_age_ms
+            position += elapsed_ms * self.player.playbackRate()
         return position
 
     def _advance_interpolated_clock(self, frame_elapsed_ms: float) -> None:
@@ -11487,7 +11590,7 @@ class MainWindow(QMainWindow):
             # passes (`_Engine._set_starved`). Run on, the playhead left the
             # audio behind, and a pause there resumed from two places at once.
             self.audio_anchor_clock.restart()
-            self._source_report_clock.restart()
+            self._restart_source_clock()
             return
         source = self._source_clock_position()
 
@@ -11550,22 +11653,31 @@ class MainWindow(QMainWindow):
             # adopting while paused.
             if abs(position - self.latest_audio_position) >= 1.0:
                 self.latest_audio_position = float(position)
-                self._source_report_clock.restart()
+                self._restart_source_clock()
                 self.audio_anchor_position = float(position)
                 self.audio_anchor_clock.restart()
                 self._last_predicted_position = float(position)
             return
         self.latest_audio_position = float(position)
         self._source_report_clock.restart()
+        # How long ago the engine read this position. The report crossed a
+        # thread queue to get here, and a paint or layout pass on this thread
+        # can hold it for several milliseconds; extrapolating from *arrival*
+        # put the source clock that far behind the music, times the rate --
+        # at 2x a 6ms hold was 12ms of song time. 0 for a player that cannot
+        # say (a test's stand-in) or for a position that is not a fresh report.
+        age = getattr(self.player, "report_age_ms", None)
+        self._source_report_age_ms = float(age(position)) if callable(age) else 0.0
         if self._awaiting_rate_report:
             # First word from the backend since the rate changed, so it is the
             # only trustworthy thing in the room: re-anchor on it outright
             # rather than blending toward it from a clock that spent the stall
             # frozen at the old position.
             self._awaiting_rate_report = False
-            self.audio_anchor_position = float(position)
+            anchored = self._source_clock_position()
+            self.audio_anchor_position = anchored
             self.audio_anchor_clock.restart()
-            self._last_predicted_position = float(position)
+            self._last_predicted_position = anchored
 
     def _render_gameplay_frame(self, paced_ns: int | None = None) -> None:
         """One frame. `paced_ns` is a vsync frame's time on the refresh grid
@@ -11598,6 +11710,9 @@ class MainWindow(QMainWindow):
         # their own paths (seek_audio, refresh_notes), never through this one.
         if position==self._last_broadcast_position:return
         self._last_broadcast_position=position
+        # Only on a frame that moves the views, so the rim's overlay update
+        # always joins their repaint instead of costing one of its own.
+        RimClock.shared().drive()
         # Nothing here makes a sound any more. The notes are mixed into the
         # music stream a grain at a time (`audio_engine.HitsoundMixer`), so a
         # frame that renders late, early or not at all cannot move them.
@@ -11898,6 +12013,9 @@ def main() -> None:
     else:
         window.showMaximized()
     window._library.start()
+    # After the first-run Songs-folder prompt, and a beat after the window
+    # has painted, so the tour points at a laid-out window.
+    QTimer.singleShot(400, window.maybe_show_tutorial)
     if update_failure:
         QMessageBox.warning(
             window,

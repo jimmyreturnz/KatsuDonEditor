@@ -447,7 +447,7 @@ class SeekCoalesceTests(unittest.TestCase):
         engine._device = SimpleNamespace()
         engine._segments = [(0, 1000.0, 1.0)]
         reports = []
-        engine.position_changed.connect(reports.append)
+        engine.position_changed.connect(lambda position, _sampled_at: reports.append(position))
         engine._fill()
         return reports
 

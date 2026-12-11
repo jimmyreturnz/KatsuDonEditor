@@ -3536,6 +3536,110 @@ Every beatmap in it is checked once for taiko difficulties, and the result is re
             <source>Remove every bookmark</source>
             <translation>ブックマークをすべて削除</translation>
         </message>
+        <message>
+            <source>Welcome to KatsuDon Editor</source>
+            <translation>KatsuDon Editor へようこそ</translation>
+        </message>
+        <message>
+            <source>A quick look at where everything is. It takes about a minute, and you can open it again any time from the ? button at the top.</source>
+            <translation>どこに何があるかをざっと案内します。1分ほどで終わり、上の ? ボタンからいつでも見直せます。</translation>
+        </message>
+        <message>
+            <source>Find a song</source>
+            <translation>曲を探す</translation>
+        </message>
+        <message>
+            <source>Every map in your osu! Songs folder is listed here. Just start typing on this page to search by artist, title, difficulty, mapper or tags.</source>
+            <translation>osu! の Songs フォルダにある譜面はすべてここに並びます。このページでそのまま文字を打つと、アーティスト・曲名・難易度・マッパー・タグで検索できます。</translation>
+        </message>
+        <message>
+            <source>Open a difficulty</source>
+            <translation>難易度を開く</translation>
+        </message>
+        <message>
+            <source>Pick a song, then double-click one of its difficulties (or press Enter) to open it in the Editor. The cards under Continue reopen the charts you worked on last.</source>
+            <translation>曲を選び、難易度をダブルクリック（または Enter）するとエディターで開きます。「続きから」のカードからは、最近作業した譜面をすぐに開き直せます。</translation>
+        </message>
+        <message>
+            <source>Or open a file</source>
+            <translation>ファイルから開く</translation>
+        </message>
+        <message>
+            <source>Open .osu opens any difficulty file, even one outside your Songs folder.</source>
+            <translation>「.osu を開く」なら、Songs フォルダの外にある難易度ファイルも開けます。</translation>
+        </message>
+        <message>
+            <source>Five pages</source>
+            <translation>5つのページ</translation>
+        </message>
+        <message>
+            <source>Editor: notes and SV, several difficulties side by side.
+Gimmick: fake sliders, barlines and each layer&apos;s SV.
+Fancy Arranger: turn notes into text, shapes or an image.
+Miscellaneous: metadata, offset, Rate Changer and more.
+Esc brings you back to Songs.</source>
+            <translation>エディター：ノーツと SV。複数の難易度を並べて編集できます。
+ギミック：フェイクスライダー、小節線、各レイヤーの SV。
+ファンシーアレンジャー：ノーツを文字・図形・画像の形に並べます。
+その他：メタデータ、オフセット、レートチェンジャーなど。
+Esc で曲一覧に戻ります。</translation>
+        </message>
+        <message>
+            <source>Play and listen</source>
+            <translation>再生して聴く</translation>
+        </message>
+        <message>
+            <source>In the Editor, Space plays and pauses, Z jumps to the first note and the mouse wheel scrolls through the song. The speed buttons play it anywhere from 25% to 200%.</source>
+            <translation>エディターでは Space で再生・一時停止、Z で最初のノーツへ移動、マウスホイールで曲をスクロールします。速度ボタンで 25%〜200% の速さで再生できます。</translation>
+        </message>
+        <message>
+            <source>Nothing changes until you save</source>
+            <translation>保存するまでマップは変わりません</translation>
+        </message>
+        <message>
+            <source>Your edits stay in the app until you press Save (Ctrl+S), and Undo and Redo cover every one of them. Export writes your changes as a new difficulty instead.</source>
+            <translation>編集内容は「保存」（Ctrl+S）を押すまでアプリの中だけにあり、どの編集も「元に戻す」「やり直す」で戻せます。「エクスポート」なら、変更を新しい難易度として書き出します。</translation>
+        </message>
+        <message>
+            <source>Settings</source>
+            <translation>設定</translation>
+        </message>
+        <message>
+            <source>Hitsound offset, audio, theme, skin, language and every keyboard shortcut are in here.</source>
+            <translation>ヒットサウンドのオフセット、音声、テーマ、スキン、言語、すべてのキーボードショートカットはここにあります。</translation>
+        </message>
+        <message>
+            <source>That&apos;s the tour</source>
+            <translation>案内は以上です</translation>
+        </message>
+        <message>
+            <source>Press ? whenever you want to see it again. Have fun mapping!</source>
+            <translation>もう一度見たいときは ? を押してください。マッピングを楽しんでください！</translation>
+        </message>
+        <message>
+            <source>Skip tour</source>
+            <translation>案内をスキップ</translation>
+        </message>
+        <message>
+            <source>Back</source>
+            <translation>戻る</translation>
+        </message>
+        <message>
+            <source>Next</source>
+            <translation>次へ</translation>
+        </message>
+        <message>
+            <source>Done</source>
+            <translation>完了</translation>
+        </message>
+        <message>
+            <source>Show the tour of the app again</source>
+            <translation>アプリの案内をもう一度表示</translation>
+        </message>
+        <message>
+            <source>Tour</source>
+            <translation>案内</translation>
+        </message>
     </context>
     <context>
         <name>Parameters</name>

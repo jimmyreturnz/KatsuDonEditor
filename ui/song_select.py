@@ -377,7 +377,7 @@ def _paint_selection(painter: QPainter, rect: QRectF, option) -> None:
 
 
 class SongRowDelegate(QStyledItemDelegate):
-    """A song: bold title over "artist · mapped by X", a dot per difficulty in
+    """A song: bold title over "artist - mapped by X", a dot per difficulty in
     its star colour. A group header: small caps in the accent pink."""
 
     entrance = None
@@ -1866,7 +1866,7 @@ class LibraryPageController:
                 group = first.creator or tr("MainWindow", "Unknown mapper")
             elif grouping == "artist":
                 group = first.display_artist(original) or tr("MainWindow", "Unknown artist")
-            entries.append((group, label, "   ·   ".join(parts), folder))
+            entries.append((group, label, "   -   ".join(parts), folder))
         entries.sort(key=lambda entry: (entry[0].lower(), entry[1].lower()))
         if str(self.library_sort_combo.currentData()) == "za":
             entries.reverse()
@@ -1905,7 +1905,7 @@ class LibraryPageController:
         original = self.original_metadata_check.isChecked()
         first = difficulties[0]
         artist = first.display_artist(original)
-        subtitle = " · ".join(part for part in (
+        subtitle = " - ".join(part for part in (
             artist, tr("MainWindow", "mapped by {name}").format(name=first.creator) if first.creator else "") if part)
         entries = [self.rating_entry(d) for d in difficulties]
         stars = sorted((e.taiko_stars if e else None for e in entries), key=lambda value: (value is None, value or 0))
@@ -1965,7 +1965,7 @@ class LibraryPageController:
         artist = first.display_artist(original)
         self._banner_song = (
             first.display_title(original),
-            " · ".join(part for part in (artist, tr("MainWindow", "mapped by {name}").format(name=first.creator)
+            " - ".join(part for part in (artist, tr("MainWindow", "mapped by {name}").format(name=first.creator)
                                          if first.creator else "") if part),
         )
         self._banner_art_key = None
@@ -1990,7 +1990,7 @@ class LibraryPageController:
     def _timing_text(difficulty, common: float | None) -> str:
         if not difficulty.notes:
             return ""
-        return (f"{format_length(difficulty.length_ms)} · "
+        return (f"{format_length(difficulty.length_ms)} - "
                 f"{format_bpm(difficulty.bpm_min, difficulty.bpm_max, common)} BPM")
 
     def _show_common_bpm(self, found: dict, difficulties) -> None:

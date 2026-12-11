@@ -55,7 +55,7 @@ import os
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
+from PySide6.QtGui import QBitmap, QColor, QImage, QPainter, QPixmap, QRegion
 
 SKIN_ELEMENTS = {
     "taikohitcircle": True,
@@ -89,6 +89,13 @@ SKIN_SOUNDS = {
     "clap": "taiko-normal-hitclap",
     "finish": "taiko-normal-hitfinish",
     "whistle": "taiko-normal-hitwhistle",
+}
+
+STANDARD_SOUNDS = {
+    "normal": "normal-hitnormal",
+    "clap": "normal-hitclap",
+    "finish": "normal-hitfinish",
+    "whistle": "normal-hitwhistle",
 }
 SOUND_EXTENSIONS = (".wav", ".ogg", ".mp3")
 UI_SOUNDS = {
@@ -192,6 +199,54 @@ def skin_version(folder: Path) -> float:
             except ValueError:
                 return 1.0
     return 1.0
+
+
+COMBO_SCALE = 1.28  # ppy/osu TaikoLegacySkinTransformer: the HUD combo counter's Scale
+
+
+def combo_font_paths(folder: Path) -> tuple[dict[str, Path], int]:
+    """The skin's taiko combo font: the `score` one -- `<ScorePrefix>-0` .. `-9`
+    and `ScoreOverlap` from skin.ini's [Fonts] -- which is what the combo is
+    drawn in (owner, 2026-12-10; it was `combo-N` the day before, and not the
+    hit circle numbers, which sat too far apart). A skin with no score digits
+    falls back to its `ComboPrefix` ones rather than to no counter. Empty
+    unless every digit is there: a count missing one reads as another number.
+    `@2x` wins, as for every element."""
+    ini = {}
+    try:
+        text = (folder / "skin.ini").read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        text = ""
+    for line in text.splitlines():
+        key, _, value = line.partition(":")
+        ini[key.strip().lower()] = value.strip()
+    for kind in ("score", "combo"):
+        prefix = (ini.get(f"{kind}prefix") or kind).replace("\\", "/")
+        try:
+            overlap = int(ini.get(f"{kind}overlap", 0))
+        except ValueError:
+            overlap = 0
+        found = _digit_paths(folder, prefix)
+        if found:
+            return found, overlap
+    return {}, 0
+
+
+def _digit_paths(folder: Path, prefix: str) -> dict[str, Path]:
+    where, _, stem = prefix.rpartition("/")
+    try:
+        existing = {entry.name.lower(): entry.path
+                    for entry in os.scandir(folder / where if where else folder) if entry.is_file()}
+    except OSError:
+        return {}
+    found = {}
+    for glyph in "0123456789":
+        name = next((n for n in (f"{stem}-{glyph}@2x.png", f"{stem}-{glyph}.png")
+                     if n.lower() in existing), None)
+        if name is None:
+            return {}
+        found[glyph] = Path(existing[name.lower()])
+    return found
 
 
 def element_paths(folder: Path) -> dict[str, Path]:
@@ -337,6 +392,7 @@ class TaikoSkin:
         self.name = folder.name if folder is not None else ""
         self.folder = folder
         self.sounds: dict[str, Path] = {}
+        self.standard_sounds: dict[str, Path] = {}
         self.ui_sounds: dict[str, Path] = {}
         self._sources: dict[str, QPixmap] = {}
         self._tinted: dict[tuple, QPixmap] = {}
@@ -359,8 +415,16 @@ class TaikoSkin:
             if not pixmap.isNull():
                 pixmap.setDevicePixelRatio(1.0)
                 self._sources[element] = pixmap
+        self._glyphs: dict[str, tuple[QPixmap, float]] = {}
+        self._combo_overlap = 0
+        self._counts: dict[tuple, QPixmap] = {}
         if folder is not None and folder.is_dir():
+            paths, self._combo_overlap = combo_font_paths(folder)
+            glyphs = {g: (QPixmap(str(p)), 2.0 if "@2x" in p.name.lower() else 1.0)
+                      for g, p in paths.items()}
+            self._glyphs = {} if any(px.isNull() for px, _ in glyphs.values()) else glyphs
             self.sounds = sound_paths(folder)
+            self.standard_sounds = sound_paths(folder, STANDARD_SOUNDS)
             self.ui_sounds = sound_paths(folder, UI_SOUNDS)
 
     def __bool__(self) -> bool:
@@ -392,6 +456,51 @@ class TaikoSkin:
         result = source.scaled(width, diameter, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
         self._scaled[key] = result
         return result
+
+    def combo_count(self, count: int, px_per_unit: float) -> QPixmap | None:
+        """`count` in the skin's combo font, one source pixel (two at
+        @2x) per unit, or None when the skin has no such font."""
+        if not self._glyphs:
+            return None
+        key = (count, round(px_per_unit * 100))
+        cached = self._counts.get(key)
+        if cached is None:
+            faces = {}
+            for char, (pixmap, density) in self._glyphs.items():
+                scale = px_per_unit / density
+                faces[char] = pixmap.scaled(
+                    max(1, round(pixmap.width() * scale)), max(1, round(pixmap.height() * scale)),
+                    Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+            tallest = max(f.height() for f in faces.values())
+            # The rows the *font* inks, over every digit: cropping each count to
+            # its own would move the number up and down as it grows.
+            ink_top, ink_bottom = tallest, 0
+            for face in faces.values():
+                rows = QRegion(QBitmap.fromImage(face.toImage().createAlphaMask())).boundingRect()
+                if not rows.isEmpty():
+                    ink_top = min(ink_top, tallest - face.height() + rows.top())
+                    ink_bottom = max(ink_bottom, tallest - face.height() + rows.bottom() + 1)
+            if ink_bottom <= ink_top:
+                ink_top, ink_bottom = 0, tallest
+            digits = [faces[char] for char in str(count)]
+            step = -round(self._combo_overlap * px_per_unit)
+            canvas = QPixmap(max(1, sum(f.width() + step for f in digits) - step), tallest)
+            canvas.fill(Qt.transparent)
+            painter = QPainter(canvas)
+            x = 0
+            for face in digits:
+                painter.drawPixmap(x, tallest - face.height(), face)
+                x += face.width() + step
+            painter.end()
+            # Cropped to the ink, so centring the pixmap centres the number: a
+            # digit sprite's transparent padding is not part of how it looks.
+            columns = QRegion(QBitmap.fromImage(canvas.toImage().createAlphaMask())).boundingRect()
+            left, right = (columns.left(), columns.right() + 1) if not columns.isEmpty() else (0, canvas.width())
+            cached = canvas.copy(left, ink_top, right - left, ink_bottom - ink_top)
+            if len(self._counts) > 512:
+                self._counts.clear()
+            self._counts[key] = cached
+        return cached
 
     def flash(self, element: str, diameter: int, colour: QColor) -> QPixmap | None:
         """`element` at `diameter` tall, filled flat with `colour`.
@@ -507,3 +616,4 @@ class TaikoSkin:
         self._tinted.clear()
         self._flash.clear()
         self._stretched.clear()
+        self._counts.clear()

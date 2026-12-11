@@ -131,6 +131,13 @@ class CatalogIntegrityTests(unittest.TestCase):
         ]
         self.assertEqual(empty, [], f"untranslated catalog entries: {empty}")
 
+    def test_the_middle_dot_is_not_used_anywhere_in_the_app(self):
+        """Owner, 2026-12-10: no middle-dot separator, in the UI or its catalog."""
+        root = Path(__file__).resolve().parents[1]
+        sources = [*root.glob("*/*.py"), root / "main.py", root / "translations" / "taiko_ja.ts"]
+        offenders = [path.name for path in sources if path.exists() and "\u00b7" in path.read_text(encoding="utf-8")]
+        self.assertEqual(offenders, [])
+
     def test_contexts_are_limited_to_real_runtime_owners(self):
         allowed = {
             "MainWindow",

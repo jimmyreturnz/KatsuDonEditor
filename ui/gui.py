@@ -2013,6 +2013,7 @@ class ToolStateController:
             ("2", "green_line", tr("MainWindow", "2. Green Line")),
             ("3", "function", tr("MainWindow", "3. Function")),
             ("4", "scale", tr("MainWindow", "4. Scale SV")),
+            ("5", "brush", tr("MainWindow", "5. Brush")),
             ("2", "kiai", tr("MainWindow", "2. Kiai")),
             ("3", "volume", tr("MainWindow", "3. Volume")),
         )
@@ -2028,10 +2029,18 @@ class ToolStateController:
             self.sv_tool_buttons[tool_id] = button
             layout.addWidget(button)
 
-        self.SV_TOOLS_DEFAULT = ("select", "green_line", "function", "scale")
+        self.brush_curve_combo = QComboBox()
+        self.brush_curve_combo.setToolTip(tr("MainWindow", "The curve the brush draws"))
+        self.brush_curve_combo.setFocusPolicy(Qt.NoFocus)
+        self._fill_brush_curves()
+        self.brush_curve_combo.currentIndexChanged.connect(self._brush_curve_chosen)
+        layout.addWidget(self.brush_curve_combo)
+
+        self.SV_TOOLS_DEFAULT = ("select", "green_line", "function", "scale", "brush")
         self.SV_TOOLS_KIAI_SOUND = ("select", "kiai", "volume")
         for tool_id in self.SV_TOOLS_KIAI_SOUND[1:]:
             self.sv_tool_buttons[tool_id].setVisible(False)
+        self.brush_curve_combo.setVisible(False)
 
         layout.addStretch(1)
         self.global_sv_tool_row = row
@@ -2114,7 +2123,7 @@ class ToolStateController:
         if should_ignore_shortcut_focus(QApplication.focusWidget()):
             return
         note_tools = {"1": "select", "2": "don", "3": "kat", "5": "slider", "6": "spinner"}
-        sv_tools = dict(zip("1234", self.sv_tools_for(self.active_sv_view)))
+        sv_tools = dict(zip("12345", self.sv_tools_for(self.active_sv_view)))
         if self.window.page_stack.currentIndex() == PAGE_GIMMICK:
             layer = getattr(self.window, "_active_gimmick_layer", None)
             tools = self.window.GIMMICK_TOOLSETS.get(layer or "", ())
@@ -2215,7 +2224,58 @@ class ToolStateController:
         self.new_combo_button.setChecked(view.new_combo)
         self.new_combo_button.blockSignals(False)
 
+    BRUSH_CURVES = (
+        ("linear", "Linear"), ("sin_in", "Sin In"), ("sin_out", "Sin Out"),
+        ("exp1.3", "Exp 1.3"), ("exp1.6", "Exp 1.6"), ("true_exp", "True Exp"), ("sin", "Sin"),
+    )
+
+    def _fill_brush_curves(self) -> None:
+        """The brush's curve, shared with Generate SV through its saved setting
+        so the two never disagree; a custom Exp x chosen there is listed too."""
+        saved = self.window.settings.string_value("sv_generate/curve", "linear")
+        curves = list(self.BRUSH_CURVES)
+        if saved not in dict(curves):
+            curves.append((saved, saved.replace("exp", "Exp ") if saved.startswith("exp") else saved))
+        combo = self.brush_curve_combo
+        combo.blockSignals(True)
+        combo.clear()
+        for function_id, label in curves:
+            combo.addItem(tr("MainWindow", label) if (function_id, label) in self.BRUSH_CURVES else label, function_id)
+        combo.setCurrentIndex(max(0, combo.findData(saved)))
+        combo.blockSignals(False)
+
+    def _brush_curve_chosen(self, _index: int) -> None:
+        function_id = self.brush_curve_combo.currentData()
+        if function_id:
+            self.window.settings.set_value("sv_generate/curve", function_id)
+            if self.active_sv_view is not None:
+                self.active_sv_view.rewrite_picked(function_id)
+        if self.active_sv_view is not None:
+            self.active_sv_view.update()
+
+    def curve_picked(self, function: str) -> None:
+        """A curve picked on the graph shares the brush's curve box: it shows the
+        curve's type and changing it redraws that curve."""
+        view = self.active_sv_view
+        self.brush_curve_combo.setVisible(bool(function) or (view is not None and view.tool == "brush"))
+        index = self.brush_curve_combo.findData(function) if function else -1
+        if index >= 0:
+            self.brush_curve_combo.blockSignals(True)
+            self.brush_curve_combo.setCurrentIndex(index)
+            self.brush_curve_combo.blockSignals(False)
+
+    def toggle_brush(self, view) -> None:
+        previous = getattr(view, "_tool_before_brush", None)
+        if view.tool == "brush":
+            self.sv_tool_buttons[previous or "green_line"].click()
+        else:
+            view._tool_before_brush = view.tool
+            self.sv_tool_buttons["brush"].click()
+
     def set_active_sv_tool(self, tool_id: str) -> None:
+        self.brush_curve_combo.setVisible(tool_id == "brush" or (self.active_sv_view is not None and self.active_sv_view.picked is not None))
+        if tool_id == "brush":
+            self._fill_brush_curves()
         if self.active_sv_view is not None:
             self.active_sv_view.set_tool(tool_id)
 
@@ -2234,6 +2294,8 @@ class ToolStateController:
         wanted = self.sv_tools_for(view)
         for tool_id, button in self.sv_tool_buttons.items():
             button.setVisible(tool_id in wanted)
+        self.brush_curve_combo.setVisible((view.tool == "brush" or view.picked is not None) and "brush" in wanted)
+        view.brush_toggle_enabled = "brush" in wanted
         button = self.sv_tool_buttons.get(view.tool)
         if button is not None:
             button.blockSignals(True)
@@ -2662,7 +2724,21 @@ class MainWindow(QMainWindow):
         self.hitsounds.offset_ms = self.settings.int_value(
             "audio/hitsound_offset_ms", DEFAULT_HITSOUND_OFFSET_MS)
         self.audio_output_offset_ms = self.settings.int_value("audio/output_offset_ms", 0)
+        self._apply_skin_hitsounds()
         self._apply_appearance_settings()
+
+    def _apply_skin_hitsounds(self) -> None:
+        """The skin's taiko-normal-* samples, or with "Standard hitsounds" the
+        normal-hit* ones osu!'s editor plays (issue #4). Per key, standard over
+        taiko over built-in: a skin shipping only some of them keeps the rest
+        audible, as `_resolve_samples` does for a skin with no samples."""
+        skin = getattr(self, "skin", None)
+        if skin is None:
+            return
+        sounds = dict(skin.sounds)
+        if self.settings.bool_value("audio/standard_hitsounds", False):
+            sounds.update(skin.standard_sounds)
+        self.hitsounds.set_skin_sounds(sounds)
 
     def _set_volumes(self, music_percent: int, hitsound_percent: int) -> None:
         """Every player a volume slider governs: the editor's song, its
@@ -2714,7 +2790,7 @@ class MainWindow(QMainWindow):
         if hasattr(self, "timeline"):
             self.timeline.skin = self.skin
             self.timeline.set_note_opacity(self.note_opacity_percent)
-        self.hitsounds.set_skin_sounds(self.skin.sounds)
+        self._apply_skin_hitsounds()
         if hasattr(self, "canvas"):
             self.canvas.animate_transforms = self.settings.bool_value("appearance/transform_animation", True)
         self._sync_backdrops()
@@ -3333,6 +3409,7 @@ class MainWindow(QMainWindow):
         for label,rate in (("25%",.25),("50%",.5),("75%",.75),("100%",1.0)):
             button=QPushButton(label);button.setCheckable(True);button.setProperty("playbackRate",rate)
             button.clicked.connect(lambda checked=False,r=rate:self._choose_speed(r));self.playback_speed_buttons.append(button)
+        timeline_row.addWidget(self._bookmark_group(self.fancy_timing_bar))
         timeline_row.addWidget(segmented([*self.playback_speed_buttons, self._custom_rate_button()]))
         layout.addWidget(scroll_row(timeline_row_widget))
 
@@ -3958,7 +4035,7 @@ class MainWindow(QMainWindow):
             button.setProperty("playbackRate", rate)
             button.clicked.connect(lambda checked=False, r=rate: self._choose_speed(r))
             self.editor_playback_speed_buttons.append(button)
-        self._build_mod_strip(strip)
+        strip.addWidget(self._bookmark_group(self.timing_bar))
 
         self.editor_view_height_spin = QSpinBox()
         self.editor_view_height_spin.setRange(TimelineGameplay.MIN_HEIGHT, 600)
@@ -3979,6 +4056,7 @@ class MainWindow(QMainWindow):
         height_row.addWidget(QLabel(tr("MainWindow", "View size")))
         height_row.addWidget(self.editor_view_height_spin)
         status_row.addWidget(segmented([*self.editor_playback_speed_buttons, self._custom_rate_button()]))
+        self._build_mod_strip(status_row)
         status_row.addWidget(height_box)
         for button in height_box.findChildren(QPushButton):
             button.setProperty("role", "ghost")
@@ -4052,7 +4130,7 @@ class MainWindow(QMainWindow):
             button.setProperty("playbackRate", rate)
             button.clicked.connect(lambda checked=False, r=rate: self._choose_speed(r))
             self.gimmick_playback_speed_buttons.append(button)
-        self._build_mod_strip(strip)
+        strip.addWidget(self._bookmark_group(self.gimmick_timing_bar))
 
         layout.addWidget(scroll_row(opaque_strip(strip)))
 
@@ -4076,6 +4154,7 @@ class MainWindow(QMainWindow):
             "gimmick/view_height", self.GIMMICK_LAYER_HEIGHT))
         self.gimmick_view_height_spin.valueChanged.connect(self._gimmick_view_height_changed)
         status_row.addWidget(segmented([*self.gimmick_playback_speed_buttons, self._custom_rate_button()]))
+        self._build_mod_strip(status_row)
         status_row.addWidget(QLabel(tr("MainWindow", "View size")))
         status_row.addWidget(self.gimmick_view_height_spin)
 
@@ -6700,6 +6779,19 @@ class MainWindow(QMainWindow):
                 lambda start_ms, end_ms, dp=difficulty_path, v=view:
                     self._sv_range_action(dp, v.tool, start_ms, end_ms, view=v)
             )
+            view.curve_edit_requested.connect(
+                lambda start, end, function, a, b, offset, dp=difficulty_path:
+                    self._edit_sv_curve(dp, start, end, function, a, b, offset)
+            )
+            view.brush_function = self._brush_function
+            view.curve_rewrite_requested.connect(
+                lambda changes, dp=difficulty_path: self._rewrite_curve(dp, changes)
+            )
+            view.picked_changed.connect(self._tool_state.curve_picked)
+            view.brush_toggle_requested.connect(lambda v=view: self._tool_state.toggle_brush(v))
+            view.brush_requested.connect(
+                lambda t0, v0, t1, v1, dp=difficulty_path: self._brush_sv(dp, t0, v0, t1, v1)
+            )
             view.point_add_requested.connect(
                 lambda time_ms, sv, dp=difficulty_path: self._add_sv_point(dp, time_ms, sv)
             )
@@ -7919,6 +8011,64 @@ class MainWindow(QMainWindow):
             self._gimmick_config(layer_id).sv_offset_ms = params["position_offset"]
         self._generate_sv(difficulty_path, start_ms, end_ms, params, layer_id=layer_id)
 
+    def _edit_sv_curve(
+        self, difficulty_path: Path, start_ms: float, end_ms: float, function: str,
+        initial: float, final: float, offset: float,
+    ) -> None:
+        """A curve read back from the chart, opened in Generate SV's own panel
+        with its detected curve, ends and offset, and rewritten over itself."""
+        state = self._states.get(difficulty_path)
+        if state is None:
+            return
+        points = sorted_by_time(state.document.timing_points)
+        dialog = SVFunctionDialog(
+            start_ms, end_ms, self, snap_divisor=int(self.editor_snap_combo.currentData()),
+            initial_rate=initial, final_rate=final, settings=self.settings,
+            start_bpm=active_uninherited_at(points, start_ms).bpm if points else None,
+            position_offset=round(offset),
+        )
+        dialog.set_selected_function(function)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        params = dialog.parameters()
+        params["replace_existing"] = True
+        self._generate_sv(difficulty_path, start_ms, end_ms, params)
+
+    def _rewrite_curve(self, difficulty_path: Path, changes: list) -> None:
+        """Fix a picked curve: new values on its existing lines, times untouched,
+        one undo step however long the handle is dragged."""
+        state = self._states.get(difficulty_path)
+        if state is None:
+            return
+        by_uid = {p.uid: p for p in state.document.timing_points}
+        commands = [
+            EditTimingPoint(uid, {"beat_length": (by_uid[uid].beat_length, -100.0 / sv)})
+            for uid, sv in changes if uid in by_uid and abs(by_uid[uid].sv_multiplier - sv) > 1e-9
+        ]
+        if not commands:
+            return
+        state.history.push(CompositeCommand(commands, "curve_rewrite"), state, allow_merge=True)
+        self._refresh_difficulty_sv_views(difficulty_path)
+
+    def _brush_function(self) -> str:
+        """The curve Generate SV last used: the brush draws what the dialog does."""
+        return self.settings.string_value("sv_generate/curve", "linear")
+
+    def _brush_sv(self, difficulty_path: Path, t0: float, v0: float, t1: float, v1: float) -> None:
+        """One brush stroke: a Generate SV run from `v0` at `t0` to `v1` at `t1`
+        on the notes between them, in the curve and offset the dialog last
+        used, replacing the green lines it lands on. The strokes of taiko-rs's
+        brush, minus its grid/lines placement -- Function has those."""
+        # ponytail: notes only; grid and existing-line targets stay in the Function dialog.
+        self._generate_sv(difficulty_path, t0, t1, {
+            "initial_rate": v0, "final_rate": v1, "function": self._brush_function(),
+            "placement": "notes", "snap_divisor": int(self.editor_snap_combo.currentData()),
+            "position_offset": self.settings.int_value(
+                "sv_generate/position_offset", SVFunctionDialog.DEFAULT_POSITION_OFFSET_MS),
+            "omit_barline": False, "relative_to_final_bpm": False, "relative_bpm": None,
+            "replace_existing": True, "oscillate": "",
+        })
+
     def _open_volume_function_dialog(
         self, difficulty_path: Path, start_ms: float, end_ms: float,
     ) -> None:
@@ -8800,7 +8950,7 @@ class MainWindow(QMainWindow):
         title = " - ".join(part for part in (header.get("Artist"), header.get("Title")) if part)
         creator = header.get("Creator")
         mapper = tr("MainWindow", "mapped by {name}").format(name=creator) if creator else ""
-        self.chart_title_label.setText("  ·  ".join(part for part in (title, mapper) if part))
+        self.chart_title_label.setText("  -  ".join(part for part in (title, mapper) if part))
 
     def _ensure_default_editor_views(self, state: DifficultyState) -> None:
         """Give `state` the views it had this session, or a chart + SV pair.
@@ -9309,6 +9459,16 @@ class MainWindow(QMainWindow):
 
     _mods: frozenset = frozenset()
 
+    def _bookmark_group(self, bar) -> QWidget:
+        """The bookmark buttons of `bar`, one joined group in its strip."""
+        buttons = []
+        for text, tip, action in bar.bookmark_actions():
+            button = QPushButton(text)
+            button.setToolTip(tip)
+            button.clicked.connect(lambda checked=False, act=action: act())
+            buttons.append(button)
+        return segmented(buttons)
+
     def _build_mod_strip(self, strip) -> None:
         """HR EZ | HD FL | DT NC HT DC, each in its own colour. The row is
         grouped by what the mods do (owner's call, 2026-10-07); every mod
@@ -9450,7 +9610,15 @@ class MainWindow(QMainWindow):
         action = QWidgetAction(menu)
         action.setDefaultWidget(panel)
         menu.addAction(action)
-        apply = lambda *_: self._choose_custom_rate(slider.value() / 100.0, pitch.isChecked())
+        def apply(*_):
+            # Crossing 100% (or landing on a speed button's rate) routes through
+            # _choose_speed, which resets pitch to False and the sync below then
+            # unticked the user's own box. The box is theirs while they drag it.
+            self._applying_custom_rate = True
+            try:
+                self._choose_custom_rate(slider.value() / 100.0, pitch.isChecked())
+            finally:
+                self._applying_custom_rate = False
         slider.valueChanged.connect(apply)
         pitch.toggled.connect(apply)
         button.setMenu(menu)
@@ -9506,7 +9674,8 @@ class MainWindow(QMainWindow):
             for widget in (slider, pitch_box):
                 widget.blockSignals(True)
             slider.setValue(round(rate * 100))
-            pitch_box.setChecked(pitch)
+            if not getattr(self, "_applying_custom_rate", False):
+                pitch_box.setChecked(pitch)
             for widget in (slider, pitch_box):
                 widget.blockSignals(False)
             value.setText(f"{slider.value()}%")
@@ -9676,7 +9845,7 @@ class MainWindow(QMainWindow):
         one snap division per notch and one whole beat with Shift held.
         """
         return (
-            f"{tr('MainWindow', 'Duration')}: {duration_text}   ·   "
+            f"{tr('MainWindow', 'Duration')}: {duration_text}   -   "
             f"{tr('MainWindow', 'Now')}: {position_text}"
         )
 
@@ -9888,7 +10057,7 @@ class MainWindow(QMainWindow):
             return
         self._save_label_count = count
         label = tr("MainWindow", "Save")
-        self.save_all_button.setText(f"{label} · {count}" if count else label)
+        self.save_all_button.setText(f"{label} - {count}" if count else label)
 
     def _save_clicked(self) -> None:
         """The header's Save: one changed difficulty saves; more ask which."""

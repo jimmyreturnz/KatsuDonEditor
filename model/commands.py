@@ -385,3 +385,18 @@ class CompositeCommand(Command):
     def revert(self, target: EditTarget) -> None:
         for command in reversed(self.commands):
             command.revert(target)
+
+    def merge_with(self, later: "Command") -> "Command | None":
+        """Coalesce a live drag of a curve's end (`curve_rewrite`): the same
+        lines edited again, each merged with its own earlier edit, stays one
+        undo step."""
+        if (self.label_id != "curve_rewrite" or not isinstance(later, CompositeCommand)
+                or later.label_id != self.label_id or len(later.commands) != len(self.commands)):
+            return None
+        merged = []
+        for earlier, newer in zip(self.commands, later.commands):
+            both = earlier.merge_with(newer)
+            if both is None:
+                return None
+            merged.append(both)
+        return CompositeCommand(merged, self.label_id)

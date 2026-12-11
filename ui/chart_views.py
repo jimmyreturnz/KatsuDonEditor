@@ -1629,7 +1629,6 @@ class TimingOverviewBar(QWidget):
     bookmark_requested = Signal(str)
     def __init__(self) -> None:
         super().__init__()
-        self._toolbar = None
         self.duration_ms=1; self.current_time=0; self.viewport_start=0; self.viewport_end=0
         self.kiai=[]; self.timing_markers=[]; self._marker_kinds=[]; self.bookmarks=[]; self.preview_time=None; self.dragging=False
         self._marker_cache_key=None; self._marker_lines=[]; self._last_seek_ms=None
@@ -1707,50 +1706,16 @@ class TimingOverviewBar(QWidget):
         if forward:target=min((b for b in self.bookmarks if b>self.current_time+1),default=None)
         else:target=max((b for b in self.bookmarks if b<self.current_time-1),default=None)
         if target is not None:self._last_seek_ms=None;self.seek_requested.emit(target)
-    def bookmark_toolbar(self)->QWidget:
-        """The floating + - |< >| Reset row, built on first use.
-
-        A child of the window, not of the bar's layout, so showing it moves
-        nothing: it sits just above the bar's left end, over whatever is
-        there, like osu!'s."""
-        if self._toolbar is None:
-            bar=QWidget(self.window());bar.setObjectName("bookmarkToolbar")
-            bar.setStyleSheet("#bookmarkToolbar QPushButton{background:rgba(0,0,0,150);color:white;border:0;"
-                              "border-radius:6px;padding:4px 10px;font-size:15px;font-weight:700;}"
-                              "#bookmarkToolbar QPushButton:hover{background:rgba(255,255,255,60);}"
-                              "#bookmarkToolbar QPushButton[glyph=\"true\"]{font-size:20px;padding:0px 8px;}")
-            row=QHBoxLayout(bar);row.setContentsMargins(0,0,0,0);row.setSpacing(4)
-            for text,tip,act in (
-                ("+",tr("MainWindow","Add a bookmark at the playhead"),lambda:self.bookmark_requested.emit("add")),
-                ("−",tr("MainWindow","Remove the nearest bookmark"),lambda:self.bookmark_requested.emit("remove")),
-                ("|◀",tr("MainWindow","Previous bookmark"),lambda:self.seek_bookmark(False)),
-                ("▶|",tr("MainWindow","Next bookmark"),lambda:self.seek_bookmark(True)),
-                ("✕ "+tr("MainWindow","Reset"),tr("MainWindow","Remove every bookmark"),lambda:self.bookmark_requested.emit("reset"))):
-                button=QPushButton(text,bar);button.setToolTip(tip);button.setCursor(Qt.PointingHandCursor)
-                button.setFocusPolicy(Qt.NoFocus);button.clicked.connect(act);row.addWidget(button)
-                button.setProperty("glyph",len(text)==1)
-            bar.installEventFilter(self);bar.adjustSize();bar.hide()
-            self._toolbar=bar
-        return self._toolbar
-    def _show_toolbar(self)->None:
-        toolbar=self.bookmark_toolbar()
-        if toolbar.parentWidget() is not self.window():toolbar.setParent(self.window())
-        toolbar.move(self.mapTo(self.window(),QPoint(0,-toolbar.height())));toolbar.show();toolbar.raise_()
-    def _hide_toolbar_unless_hovered(self)->None:
-        if self._toolbar is None:return
-        pos=QCursor.pos()
-        if not any(QRect(w.mapToGlobal(QPoint(0,0)),w.size()).contains(pos) for w in (self,self._toolbar)):self._toolbar.hide()
-    def eventFilter(self,watched,event)->bool:
-        if watched is self._toolbar:
-            if event.type()==QEvent.Leave:self._hide_toolbar_unless_hovered()
-        return False
-    def enterEvent(self,event)->None:
-        self._show_toolbar();super().enterEvent(event)
-    def leaveEvent(self,event)->None:
-        self._hide_toolbar_unless_hovered();super().leaveEvent(event)
-    def hideEvent(self,event)->None:
-        if self._toolbar is not None:self._toolbar.hide()
-        super().hideEvent(event)
+    def bookmark_actions(self)->tuple:
+        """(label, tip, action) for the + - |< >| Reset row. The window puts
+        them in the strip beside the bar (owner, 2026-12-10), with the other
+        timing controls, rather than floating them over whatever sits above."""
+        return (
+            ("+",tr("MainWindow","Add a bookmark at the playhead"),lambda:self.bookmark_requested.emit("add")),
+            ("−",tr("MainWindow","Remove the nearest bookmark"),lambda:self.bookmark_requested.emit("remove")),
+            ("|◀",tr("MainWindow","Previous bookmark"),lambda:self.seek_bookmark(False)),
+            ("▶|",tr("MainWindow","Next bookmark"),lambda:self.seek_bookmark(True)),
+            ("✕ "+tr("MainWindow","Reset"),tr("MainWindow","Remove every bookmark"),lambda:self.bookmark_requested.emit("reset")))
     def resizeEvent(self,event)->None:
         self.static_layer_dirty=True
         super().resizeEvent(event)

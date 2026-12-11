@@ -2,12 +2,17 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from bisect import bisect_left, bisect_right
-from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPen
+from time import perf_counter
+from PySide6.QtCore import QCoreApplication, QPointF, QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 from ui import theme
+from ui.smooth_scroll import reduced_motion
 from osu_io.timing import TimingPoint, sorted_by_time, uninherited_points
+from chart import sv_curves
+from chart.sv_curves import sv_ease
 from chart.time_axis import TimeAxisMixin
 from ui.common import paint_view_ground
 from ui.chart_views import (
@@ -37,6 +42,32 @@ SV_DRAG_STEP = 0.01
 
 
 SV_DOT_HIT_RADIUS_PX = 10.0
+
+
+SV_BRUSH_MAGNET_PX = 10.0
+
+
+SV_SCALE_GLIDE_MS = 120
+
+
+SV_BRUSH_EDGE_PX = 8.0
+
+
+SV_WINDOW_RATIO = 16.0
+
+
+SV_CURVE_NAMES = {
+    "linear": "Linear", "sin_in": "Sin In", "sin_out": "Sin Out", "sin": "Sin",
+    "exp1.3": "Exp 1.3", "exp1.6": "Exp 1.6", "true_exp": "True Exp",
+}
+
+
+def sv_curve_name(function_id: str) -> str:
+    """A curve's name as Generate SV's chips spell it; a typed exponent is "Exp x"."""
+    name = SV_CURVE_NAMES.get(function_id)
+    if name is None:
+        return "Exp " + function_id[3:] if function_id.startswith("exp") else function_id
+    return QCoreApplication.translate("MainWindow", name)
 
 
 def _sv_bound_step(value: float) -> float:
@@ -91,6 +122,11 @@ class SVEditorView(TimeAxisMixin, QWidget):
     seek_requested = Signal(float)
     snap_changed_by_wheel = Signal(int)
     function_range_requested = Signal(float, float)
+    curve_rewrite_requested = Signal(list)
+    picked_changed = Signal(str)
+    brush_toggle_requested = Signal()
+    brush_requested = Signal(float, float, float, float)
+    curve_edit_requested = Signal(float, float, str, float, float, float)
     point_add_requested = Signal(float, float)
     point_time_edit_requested = Signal(int, float)
     point_sv_edit_requested = Signal(int, float)
@@ -141,12 +177,33 @@ class SVEditorView(TimeAxisMixin, QWidget):
         self.autoscale = True
         self.scale_min = SV_VISUAL_MIN
         self.scale_max = SV_VISUAL_MAX
+        self._cam: float | None = None
+        self._cam_goal = 0.0
+        self._cam_time = 0.0
+        self._pan_timer = QTimer(self)
+        self._pan_timer.setInterval(16)
+        self._pan_timer.timeout.connect(self._pan_tick)
+        self._brush_pointer: tuple[QPointF, bool] | None = None
+        self.scale_glide_ms = SV_SCALE_GLIDE_MS
+        self._notes: list = []
+        self._cache_serial = 0
+        self._runs_cache: tuple | None = None
+        self._label_rects: list[tuple[QRectF, sv_curves.Run]] = []
         self.select_anchor_time: float | None = None
         self.select_mouse_x = 0.0
         self.auto_scroll_timer = QTimer(self)
         self.auto_scroll_timer.setInterval(16)
         self.auto_scroll_timer.timeout.connect(self._auto_scroll_selection)
         self.selected_uids: set[int] = set()
+        self._brush: list[float] | None = None
+        self.picked: tuple[float, float] | None = None
+        self._pending_pick: tuple[float, float] | None = None
+        self._handle: list | None = None
+        self._handle_rects: list[tuple[QRectF, bool]] = []
+        self._brush_pill = QRectF()
+        self.brush_toggle_enabled = False
+        self._anchors: list = []
+        self.brush_function = lambda: "linear"
 
         self.setMouseTracking(True)
         self._hover_time: float | None = None
@@ -184,6 +241,7 @@ class SVEditorView(TimeAxisMixin, QWidget):
         """Re-read timing points after an edit, without resetting the cursor."""
         if self.point_times_for is not None:
             self.point_times = self.point_times_for(document)
+        self._notes = list(getattr(document, "hit_objects", ()))
         self.set_timing_points(document.timing_points)
         live = {point.uid for point in self.timing_points}
         self.selected_uids &= live
@@ -225,6 +283,7 @@ class SVEditorView(TimeAxisMixin, QWidget):
         thousands of timing points it is the difference between scrolling and
         a frozen window.
         """
+        self._cache_serial += 1
         self._visible_points = (
             self.timing_points if self.point_times is None
             else [
@@ -271,9 +330,6 @@ class SVEditorView(TimeAxisMixin, QWidget):
         self._beat_times = [point.time for point in self._beat_points]
         if self.volume_mode:
             self.scale_min, self.scale_max = 0.0, 100.0
-        elif self.autoscale:
-            highest = max((sv for _time_ms, sv in self._series), default=1.0)
-            self.scale_max = max(SV_VISUAL_MAX, sv_bound_above(highest))
 
     def set_snap_divisor(self, divisor: int) -> None:
         self.snap_divisor = divisor
@@ -351,29 +407,123 @@ class SVEditorView(TimeAxisMixin, QWidget):
             math.log(low) + ratio * (math.log(high) - math.log(low)))))
 
     def update_scale(self) -> tuple[float, float]:
-        """The current axis. Both bounds are decided per *document*, not per frame.
+        """The current axis: a fixed-size window that follows the speed.
 
-        * The floor is fixed at SV_VISUAL_MIN. Slow sections are read against
-          the same baseline everywhere, and one 0.05x stop no longer squashes a
-          whole map's worth of ordinary SV into the top of the graph -- it just
-          sits on the ground (_sv_to_y clamps).
-        * The ceiling is SV_VISUAL_MAX unless the map exceeds it, in which case
-          it rises to the enclosing round value (`sv_bound_above`), set in
-          `_rebuild_caches`. Fitting it to the *visible window* instead meant it
-          moved every time a fast point crossed the view edge -- the graph
-          visibly flickering while scrolling, and the sticky-bound machinery
-          that used to damp that was only ever treating the symptom.
+        The window is SV_WINDOW_RATIO wide (log space, as drawn). It holds still
+        while the speeds on screen are inside it -- the line rises across it --
+        and eases (never jumps) by just enough when they would leave
+        (`_camera_goal`), instead of a limit that grows and shrinks the line
+        back in place (owner, 2026-12-10). This replaced a document-wide axis whose
+        ceiling was the map's fastest point, which left ordinary SV a thin
+        band under one spike.
 
-        Kept as a method (rather than reading the attribute) because
-        `autoscale = False` still has to freeze whatever a caller set by hand.
-
-        In volume_mode the whole SV_BOUND ladder is bypassed: the axis is
-        always a fixed 0%-100%, because that is what a volume percentage is.
+        Frozen for the length of a brush stroke except where the stroke pulls
+        it (`_pan_for`). `autoscale = False` still freezes whatever a caller
+        set by hand. In volume_mode the axis is a fixed 0%-100%, because that
+        is what a volume percentage is.
         """
         if self.volume_mode:
             self.scale_min, self.scale_max = 0.0, 100.0
             return self.scale_min, self.scale_max
+        if not self.autoscale:
+            return self.scale_min, self.scale_max
+        if self._brush is None:
+            self._cam_goal = self._camera_goal()
+        now = perf_counter()
+        if self._cam is None or self.scale_glide_ms <= 0 or reduced_motion():
+            self._cam = self._cam_goal
+        else:
+            dt = min(0.1, max(0.0, now - self._cam_time))
+            self._cam += (self._cam_goal - self._cam) * (1.0 - math.exp(-dt * 1000.0 / self.scale_glide_ms))
+            if abs(self._cam_goal - self._cam) > 1e-3:
+                QTimer.singleShot(0, self.update)
+            else:
+                self._cam = self._cam_goal
+        self._cam_time = now
+        half = math.log(SV_WINDOW_RATIO) / 2
+        self.scale_min = math.exp(self._cam - half)
+        self.scale_max = math.exp(self._cam + half)
         return self.scale_min, self.scale_max
+
+    def _camera_limits(self) -> tuple[float, float]:
+        half = math.log(SV_WINDOW_RATIO) / 2
+        return math.log(SV_SCALE_FLOOR) + half, math.log(SV_SCALE_CEILING) - half
+
+    def _camera_goal(self) -> float:
+        """Where the window wants to be, as a log centre.
+
+        It stays *put* while the speeds on screen stay inside it, so a climb is
+        the line itself rising across a still frame -- the drama is in the line,
+        not in the numbers sliding past it (owner, 2026-12-10). It moves only
+        when the line would leave: the least that brings the visible speeds
+        back in (just the playhead's when they do not all fit), with a margin so
+        the line is not drawn on the very edge. First sight of a document centres
+        on what is there."""
+        half = self.window_ms / 2
+        first = bisect_left(self._series_times, self.current_time - half)
+        last = bisect_right(self._series_times, self.current_time + half)
+        values = [sv for _time_ms, sv in self._series[max(0, first - 1):last]]
+        at = bisect_right(self._series_times, self.current_time) - 1
+        playhead = self._series[at][1] if at >= 0 else 1.0
+        # Sliders and spinners are given 10x+ speeds to hide or stretch them; the
+        # window follows the speeds circles play at, or a brush at the top edge
+        # draws a speed nobody maps (owner, 2026-12-10). Never fewer than one value.
+        played = [
+            self._series[i][1]
+            for note in self._notes
+            if note.is_circle and self.current_time - half <= note.time <= self.current_time + half
+            and (i := bisect_right(self._series_times, note.time) - 1) >= 0
+        ]
+        if played:
+            values = played
+            playhead = min(max(playhead, min(played)), max(played))
+        values.append(playhead)
+        low, high = math.log(min(values)), math.log(max(values))
+        reach = math.log(SV_WINDOW_RATIO) / 2
+        floor, ceiling = self._camera_limits()
+        if self._cam is None:
+            centre = (low + high) / 2 if high - low <= 2 * reach else math.log(playhead)
+            return min(ceiling, max(floor, centre))
+        if high - low > 2 * reach:
+            low = high = math.log(playhead)
+        inner = reach * 0.85
+        centre = self._cam_goal
+        if high > centre + inner:
+            centre = high - inner
+        elif low < centre - inner:
+            centre = low + inner
+        return min(ceiling, max(floor, centre))
+
+    def _pan_for(self, y: float, seconds: float) -> None:
+        """A stroke held at the top or bottom edge slides the window that way,
+        so the speed keeps rising under the pointer instead of the line being
+        capped at a limit."""
+        if not self.autoscale or self.volume_mode:
+            return
+        top, bottom = self._graph_top(), self._graph_bottom()
+        speed = math.log(SV_WINDOW_RATIO) * 0.5 * seconds
+        floor, ceiling = self._camera_limits()
+        if y <= top + SV_BRUSH_EDGE_PX:
+            self._cam_goal = min(ceiling, self._cam_goal + speed)
+        elif y >= bottom - SV_BRUSH_EDGE_PX:
+            self._cam_goal = max(floor, self._cam_goal - speed)
+
+    def _pan_tick(self) -> None:
+        """While a stroke is held at an edge: pan, and let the stroke's own end
+        ride along with the pointer as the axis moves under it."""
+        if self._brush is None or self._brush_pointer is None:
+            self._pan_timer.stop()
+            return
+        pos, free = self._brush_pointer
+        self._pan_for(pos.y(), 0.016)
+        self.update_scale()
+        self._brush[2:] = self._brush_end(pos, free)
+        self.update()
+
+    def _stop_glide(self) -> None:
+        """Land the window where it was going: a stroke starts against a fixed one."""
+        if self._cam is not None:
+            self._cam = self._cam_goal
 
     def sv_series(self) -> list[tuple[float, float]]:
         """[(time, effective SV)], one entry per timestamp, cached per edit.
@@ -514,6 +664,41 @@ class SVEditorView(TimeAxisMixin, QWidget):
             event.accept()
             return
 
+        if self._brush_pill.contains(event.position()):
+            self.brush_toggle_requested.emit()
+            event.accept()
+            return
+        for rect, end in self._handle_rects:
+            if rect.contains(event.position()):
+                run = self.picked_run()
+                if run is not None:
+                    self._handle = [end, run]
+                    self.grabMouse()
+                    event.accept()
+                    return
+        if self.tool != "brush":
+            for rect, run in self._label_rects:
+                if rect.contains(event.position()):
+                    key = (run.start.source_time, run.end.source_time)
+                    if self.picked == key:
+                        self.curve_edit_requested.emit(
+                            run.start.time, run.end.time, run.function, run.start.value, run.end.value,
+                            run.start.source_time - run.start.time)
+                    else:
+                        self.pick_run(run)
+                    event.accept()
+                    return
+        if self.tool == "brush":
+            self._stop_glide()
+            t, v = self._brush_end(event.position(), event.modifiers() & Qt.AltModifier)
+            self._brush = [t, v, t, v]
+            self._brush_pointer = (event.position(), bool(event.modifiers() & Qt.AltModifier))
+            self._pan_timer.start()
+            self.grabMouse()
+            self.update()
+            event.accept()
+            return
+
         if self.tool == "green_line":
             existing = self._nearest_inherited(event.position().x())
             if existing is not None:
@@ -541,6 +726,114 @@ class SVEditorView(TimeAxisMixin, QWidget):
         self.auto_scroll_timer.start()
         self.update()
         event.accept()
+
+    def curve_runs(self) -> list[sv_curves.Run]:
+        """The Generate SV curves the green lines around the playhead follow,
+        read back by the same detector the conversions use.
+
+        Only a window's worth either side of the playhead, and cached per edit
+        and per window: a gimmick map carries tens of thousands of lines and
+        the whole map is not on screen. Not in a gimmick layer or the volume
+        graph, whose lines are not SV curves over notes."""
+        if self.volume_mode or self.point_times is not None or not self._notes:
+            return []
+        span = max(1.0, self.window_ms)
+        bucket = int(self.current_time // span)
+        key = (self._cache_serial, bucket)
+        if self._runs_cache is not None and self._runs_cache[0] == key:
+            return self._runs_cache[1]
+        found = sv_curves.anchors(
+            self.timing_points, self._notes, (bucket - 1) * span, (bucket + 2) * span)
+        runs = [
+            run for run in sv_curves.detect_runs(found)
+            if run.function != sv_curves.STEP
+            and abs(run.end.value - run.start.value) > sv_curves.tolerance(run.start.value)
+        ]
+        self._runs_cache = (key, runs)
+        self._anchors = found
+        return runs
+
+    def picked_run(self) -> sv_curves.Run | None:
+        """The picked curve as the chart reads now (None once an edit broke it).
+        taiko-rs's `picked_run`: a pick is its two source times, not an object."""
+        if self.picked is None:
+            return None
+        for run in self.curve_runs():
+            if (run.start.source_time, run.end.source_time) == self.picked:
+                return run
+        return None
+
+    def set_picked(self, key: tuple[float, float] | None) -> None:
+        self.picked = key
+        run = self.picked_run()
+        self.picked = key if run is not None else None
+        self.selected_uids = set() if run is None else {
+            p.uid for p in self.timing_points
+            if not p.uninherited and key[0] <= p.time <= key[1]}
+        self.picked_changed.emit(run.function if run is not None else "")
+        self.update()
+
+    def pick_run(self, run: sv_curves.Run) -> None:
+        self.set_picked((run.start.source_time, run.end.source_time))
+
+    def _rewrite(self, run: sv_curves.Run, function: str, v0: float, v1: float) -> None:
+        """Values only, along `function` between `v0` and `v1`, on the lines
+        the curve already has: their times never move (taiko-rs's
+        `rewrite_run`). One undo step per drag, merged by the command."""
+        lo, hi = run.start.source_time, run.end.source_time
+        by_time = {p.time: p for p in self.timing_points if not p.uninherited}
+        moved = replace(run, function=function, start=replace(run.start, value=v0),
+                        end=replace(run.end, value=v1))
+        changes = []
+        for anchor in self._anchors:
+            point = by_time.get(anchor.source_time)
+            if point is not None and lo <= anchor.source_time <= hi:
+                changes.append((point.uid, min(10.0, max(0.01, round(moved.curve_at(anchor.time), 4)))))
+        if changes:
+            self.curve_rewrite_requested.emit(changes)
+
+    def rewrite_picked(self, function: str) -> None:
+        """A new curve type over the picked curve, in place."""
+        run = self.picked_run()
+        if run is not None and function != run.function:
+            self._rewrite(run, function, run.start.value, run.end.value)
+
+    def _drag_handle(self, y: float) -> None:
+        end, run = self._handle
+        v = round(self._y_to_sv(y, self._graph_top(), self._graph_bottom()) / SV_DRAG_STEP) * SV_DRAG_STEP
+        v = min(10.0, max(0.01, v))
+        self._rewrite(run, run.function, run.start.value if end else v, v if end else run.end.value)
+        self._handle[1] = self.picked_run() or run
+
+    def _consume_pending_pick(self) -> None:
+        """After a stroke lands the new lines are the selection and the curve is
+        picked, ready to fix with its handles (taiko-rs does the same)."""
+        if self._pending_pick is None:
+            return
+        t0, t1 = self._pending_pick
+        runs = [r for r in self.curve_runs() if r.start.time >= t0 - 2 and r.end.time <= t1 + 2]
+        if runs:
+            self._pending_pick = None
+            self.pick_run(max(runs, key=lambda r: r.end.time - r.start.time))
+
+    def _brush_end(self, pos: QPointF, free: bool) -> tuple[float, float]:
+        """Where a brush end at `pos` lands: on a green line's dot within
+        SV_BRUSH_MAGNET_PX, so strokes join the lines already there (Alt: never),
+        else on the snap grid at the pointer's height. Ported from taiko-rs's
+        brush."""
+        if not free:
+            near = min(
+                (point for point in self._visible_points if not point.uninherited),
+                key=lambda p: math.hypot(
+                    self._dot_position(p).x() - pos.x(), self._dot_position(p).y() - pos.y()),
+                default=None,
+            )
+            if near is not None:
+                dot = self._dot_position(near)
+                if math.hypot(dot.x() - pos.x(), dot.y() - pos.y()) <= SV_BRUSH_MAGNET_PX:
+                    return float(near.time), near.sv_multiplier
+        sv = round(self._y_to_sv(pos.y(), self._graph_top(), self._graph_bottom()) / SV_DRAG_STEP) * SV_DRAG_STEP
+        return self._placement_time(pos.x()), round(sv, 2)
 
     def _update_range_selection(self) -> None:
         if self.select_anchor_time is None:
@@ -597,6 +890,14 @@ class SVEditorView(TimeAxisMixin, QWidget):
         if self.select_anchor_time is not None:
             self.select_mouse_x = event.position().x()
             self._update_range_selection()
+            return
+        if self._handle is not None:
+            self._drag_handle(event.position().y())
+            return
+        if self._brush is not None:
+            self._brush_pointer = (event.position(), bool(event.modifiers() & Qt.AltModifier))
+            self._brush[2:] = self._brush_end(*self._brush_pointer)
+            self.update()
             return
         if self._drag_point is not None:
             if self._drag_axis == "value":
@@ -657,6 +958,23 @@ class SVEditorView(TimeAxisMixin, QWidget):
             if self.tool == "scale" and self.selected_uids:
                 self.function_range_requested.emit(max(0.0, a), max(0.0, b))
             return
+        if self._handle is not None:
+            self.releaseMouse()
+            self._handle = None
+            self.update()
+            return
+        if self._brush is not None:
+            self.releaseMouse()
+            t0, v0, t1, v1 = self._brush
+            self._pan_timer.stop()
+            self._brush = None
+            self.update()
+            if abs(t1 - t0) >= 2.0:
+                if t1 < t0:
+                    t0, v0, t1, v1 = t1, v1, t0, v0
+                self._pending_pick = (t0, t1)
+                self.brush_requested.emit(t0, v0, t1, v1)
+            return
         if self._drag_point is not None:
             self.releaseMouse()
             self._drag_point = None
@@ -664,6 +982,17 @@ class SVEditorView(TimeAxisMixin, QWidget):
 
     def keyPressEvent(self, event) -> None:
         if event.key() == Qt.Key_Escape:
+            if self.picked is not None and self._brush is None:
+                self.set_picked(None)
+                event.accept()
+                return
+            if self._brush is not None:
+                self.releaseMouse()
+                self._pan_timer.stop()
+                self._brush = None
+                self.update()
+                event.accept()
+                return
             if self.selected_uids:
                 self.selected_uids.clear()
                 self.update()
@@ -767,6 +1096,13 @@ class SVEditorView(TimeAxisMixin, QWidget):
 
         self._draw_sv_curve(painter, top, bottom, start_time, end_time)
         self._draw_placement_ghost(painter, top, bottom)
+        self._consume_pending_pick()
+        if self.picked is not None and self.picked_run() is None:
+            self.set_picked(None)
+        self._draw_curve_labels(painter, top, bottom)
+        self._draw_picked(painter, top, bottom)
+        self._draw_brush_ghost(painter, top, bottom)
+        self._draw_brush_pill(painter)
         self.draw_ctrl_precision_line(painter)
         self.draw_cursor_position(painter)
 
@@ -894,6 +1230,122 @@ class SVEditorView(TimeAxisMixin, QWidget):
                 QPointF(x + 6, self._label_baseline(y, painter.fontMetrics().ascent(), 6)),
                 f"{self._hover_sv:.2f}x")
             painter.restore()
+
+    def _draw_curve_labels(self, painter: QPainter, top: float, bottom: float) -> None:
+        """"Linear (1.10x -> 1.00x)" over each detected curve, as taiko-rs's
+        editor tells it; clicking the label edits the curve (`curve_edit_requested`)."""
+        self._label_rects = []
+        if self._brush is not None:
+            return
+        painter.save()
+        painter.setFont(self.label_font)
+        metrics = painter.fontMetrics()
+        for run in self.curve_runs():
+            x0, x1 = self.x_for_time(run.start.time), self.x_for_time(run.end.time)
+            if x1 < 0 or x0 > self.width():
+                continue
+            text = f"{sv_curve_name(run.function)} ({run.start.value:.2f}x \u2192 {run.end.value:.2f}x)"
+            box = QRectF(0, 0, metrics.horizontalAdvance(text) + 10, metrics.height() + 4)
+            if x1 - x0 < box.width() * 0.6:
+                continue
+            middle = (run.start.time + run.end.time) / 2
+            y = self._sv_to_y(run.curve_at(middle), top, bottom)
+            centre = min(max((x0 + x1) / 2, box.width() / 2), self.width() - box.width() / 2)
+            box.moveCenter(QPointF(centre, min(max(y - box.height(), top - 14), bottom - box.height())))
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(0, 0, 0, 150))
+            painter.drawRoundedRect(box, 5, 5)
+            painter.setPen(self.value_pen)
+            painter.drawText(box, Qt.AlignCenter, text)
+            self._label_rects.append((box, run))
+        painter.restore()
+
+    def _draw_brush_ghost(self, painter: QPainter, top: float, bottom: float) -> None:
+        """The stroke being dragged, drawn along the curve it will write."""
+        if self._brush is None:
+            return
+        t0, v0, t1, v1 = self._brush
+        function = self.brush_function()
+        x0, x1 = self.x_for_time(t0), self.x_for_time(t1)
+        steps = max(2, min(200, int(abs(x1 - x0) / 3)))
+        path = QPainterPath()
+        for step in range(steps + 1):
+            t = step / steps
+            sv = v0 + (v1 - v0) * sv_ease(function, t, v0, v1)
+            point = QPointF(x0 + (x1 - x0) * t, self._sv_to_y(sv, top, bottom))
+            path.moveTo(point) if step == 0 else path.lineTo(point)
+        painter.setPen(self.ghost_pen)
+        painter.setBrush(Qt.NoBrush)
+        painter.drawPath(path)
+        lo, hi = sorted((t0, t1))
+        painter.setBrush(Qt.NoBrush)
+        painter.setPen(QPen(QColor(235, 80, 70, 230), 1.5))
+        for point in self._visible_points:
+            if not point.uninherited and lo <= point.time <= hi:
+                painter.drawEllipse(self._dot_position(point), 6, 6)
+        painter.setBrush(QColor(140, 255, 185, 110))
+        painter.setPen(Qt.NoPen)
+        first = bisect_left(self._notes, lo, key=lambda n: n.time)
+        for note in self._notes[first:]:
+            if note.time > hi:
+                break
+            u = (note.time - t0) / (t1 - t0) if t1 != t0 else 0.0
+            sv = v0 + (v1 - v0) * sv_ease(function, u, v0, v1)
+            painter.drawEllipse(QPointF(self.x_for_time(note.time), self._sv_to_y(sv, top, bottom)), 3, 3)
+        painter.setBrush(QColor(140, 255, 185, 160))
+        painter.setPen(Qt.NoPen)
+        for t, v in ((t0, v0), (t1, v1)):
+            painter.drawEllipse(QPointF(self.x_for_time(t), self._sv_to_y(v, top, bottom)), 4, 4)
+
+    def _draw_picked(self, painter: QPainter, top: float, bottom: float) -> None:
+        """The picked curve, thicker, with a round handle and value at each end."""
+        self._handle_rects = []
+        run = self.picked_run()
+        if run is None or self._brush is not None:
+            return
+        x0, x1 = self.x_for_time(run.start.time), self.x_for_time(run.end.time)
+        path = QPainterPath()
+        steps = max(2, min(200, int(abs(x1 - x0) / 3)))
+        for step in range(steps + 1):
+            t = run.start.time + (run.end.time - run.start.time) * step / steps
+            point = QPointF(self.x_for_time(t), self._sv_to_y(run.curve_at(t), top, bottom))
+            path.moveTo(point) if step == 0 else path.lineTo(point)
+        accent = QColor(140, 255, 185)
+        painter.save()
+        painter.setBrush(Qt.NoBrush)
+        painter.setPen(QPen(accent, 3))
+        painter.drawPath(path)
+        painter.setFont(self.label_font)
+        for end, anchor in ((False, run.start), (True, run.end)):
+            centre = QPointF(self.x_for_time(anchor.time), self._sv_to_y(anchor.value, top, bottom))
+            painter.setPen(QPen(accent, 2))
+            painter.setBrush(QColor(255, 255, 255))
+            painter.drawEllipse(centre, 6, 6)
+            painter.setPen(QColor(255, 255, 255))
+            text = f"{anchor.value:.2f}x"
+            width = painter.fontMetrics().horizontalAdvance(text)
+            painter.drawText(QPointF(centre.x() + 9 if end else centre.x() - 9 - width, centre.y() + 4), text)
+            self._handle_rects.append((QRectF(centre.x() - 8, centre.y() - 8, 16, 16), end))
+        painter.restore()
+
+    def _draw_brush_pill(self, painter: QPainter) -> None:
+        """taiko-rs's corner Brush toggle: the other tools stay one click away."""
+        self._brush_pill = QRectF()
+        if not self.brush_toggle_enabled:
+            return
+        painter.save()
+        painter.setFont(self.label_font)
+        text = "Brush"
+        box = QRectF(0, 0, painter.fontMetrics().horizontalAdvance(text) + 14, painter.fontMetrics().height() + 4)
+        box.moveTopRight(QPointF(self.width() - 6, 4))
+        on = self.tool == "brush"
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(140, 255, 185, 200) if on else QColor(0, 0, 0, 150))
+        painter.drawRoundedRect(box, 5, 5)
+        painter.setPen(QColor(0, 0, 0) if on else self.value_pen.color())
+        painter.drawText(box, Qt.AlignCenter, text)
+        painter.restore()
+        self._brush_pill = box
 
     @staticmethod
     def _label_baseline(y: float, ascent: int, gap: float = 4) -> float:

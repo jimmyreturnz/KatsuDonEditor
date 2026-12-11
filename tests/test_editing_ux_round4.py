@@ -205,23 +205,21 @@ class AutoscaleTests(unittest.TestCase):
         ])
         return view
 
-    def test_a_flat_section_keeps_the_default_range(self):
-        """Nothing near the ceiling and a fixed floor: 0.1x-2.5x."""
+    def test_a_flat_section_is_centred_on_its_speed_at_the_fixed_window_size(self):
         view = self._view([1.0, 1.0, 1.0])
         low, high = view.update_scale()
-        self.assertAlmostEqual(low, sv_editor.SV_VISUAL_MIN, places=6)
-        self.assertAlmostEqual(high, sv_editor.SV_VISUAL_MAX, places=6)
+        self.assertAlmostEqual(high / low, sv_editor.SV_WINDOW_RATIO, places=6)
+        self.assertAlmostEqual(math.sqrt(low * high), 1.0, places=6)
 
-    def test_a_narrow_band_still_keeps_the_default_range(self):
+    def test_a_narrow_band_keeps_the_same_window_size(self):
         view = self._view([0.9, 1.05, 1.1])
         low, high = view.update_scale()
-        self.assertAlmostEqual(low, sv_editor.SV_VISUAL_MIN, places=6)
-        self.assertAlmostEqual(high, sv_editor.SV_VISUAL_MAX, places=6)
+        self.assertAlmostEqual(high / low, sv_editor.SV_WINDOW_RATIO, places=6)
 
-    def test_a_very_slow_section_sits_on_the_floor_instead_of_moving_it(self):
+    def test_a_very_slow_stop_beyond_the_window_sits_on_the_floor(self):
         view = self._view([0.02, 1.0])
         low, _high = view.update_scale()
-        self.assertAlmostEqual(low, sv_editor.SV_VISUAL_MIN, places=6)
+        self.assertGreater(low, 0.02)
         top, bottom = view._graph_top(), view._graph_bottom()
         self.assertAlmostEqual(view._sv_to_y(0.02, top, bottom), bottom, places=6)
 
@@ -237,13 +235,13 @@ class AutoscaleTests(unittest.TestCase):
         _low, high = view.update_scale()
         self.assertGreater(high, 8.0)
 
-    def test_a_point_far_outside_the_window_still_counts(self):
-        """The ceiling is a property of the document, not of what is on screen
-        -- that is what stops it moving as the playhead scrolls."""
-        view = self._view([1.0, 3.0], spacing_ms=90000.0)
+    def test_a_point_far_off_screen_does_not_hold_the_window_open(self):
+        """The window follows what is on screen: it reaches a distant spike
+        by moving there, not by being stretched to include it."""
+        view = self._view([1.0, 30.0], spacing_ms=90000.0)
         view.current_time = 0.0
         _low, high = view.update_scale()
-        self.assertGreater(high, 3.0)
+        self.assertLess(high, 30.0)
 
     def test_disabling_autoscale_freezes_the_range(self):
         view = self._view([1.0, 8.0])
@@ -281,16 +279,16 @@ class BoundLadderTests(unittest.TestCase):
 
 
 class StableAxisTests(unittest.TestCase):
-    """The axis is decided per document, not per frame.
+    """The axis moves with the speed on screen, and only with it.
 
-    Fitting it to the visible window made it move every time a fast point
-    crossed the view edge, which is what the owner saw as the SV value
-    flickering while scrolling. Sticky bounds only damped that; not refitting
-    at all removes it.
+    It is a window of fixed size, eased to where the speeds are: still while
+    they are, rising as the speed climbs. Paint order and repaints must not
+    move it by themselves.
     """
 
     def _view(self, svs):
         view = gui.SVEditorView()
+        view.scale_glide_ms = 0
         view.resize(800, 200)
         view.window_ms = 2000.0
         view.set_timing_points([
@@ -299,13 +297,34 @@ class StableAxisTests(unittest.TestCase):
         ])
         return view
 
-    def test_scrolling_past_a_fast_point_does_not_move_the_axis(self):
-        view = self._view([1.0, 3.0, 1.0])
+    def test_scrolling_over_flat_speed_does_not_move_the_axis(self):
+        view = self._view([1.0, 1.0, 1.0])
         view.current_time = 0.0
         first = view.update_scale()
         for time_ms in range(0, 14000, 250):
             view.current_time = float(time_ms)
             self.assertEqual(view.update_scale(), first)
+
+    def test_a_climb_inside_the_window_moves_the_line_not_the_axis(self):
+        """Owner, 2026-12-10: users want to see the line go up, not the numbers."""
+        view = self._view([1.0, 2.5])
+        view.current_time = 1000.0
+        before = view.update_scale()
+        top, bottom = view._graph_top(), view._graph_bottom()
+        slow = view._sv_to_y(1.0, top, bottom)
+        view.current_time = 5000.0
+        self.assertEqual(view.update_scale(), before)
+        self.assertLess(view._sv_to_y(2.5, top, bottom), slow, "the line is higher")
+
+    def test_a_climb_that_would_leave_the_window_moves_it_just_enough(self):
+        view = self._view([1.0, 8.0, 1.0])
+        view.current_time = 1000.0
+        before = view.update_scale()
+        view.current_time = 5000.0
+        after = view.update_scale()
+        self.assertGreater(after[1], before[1])
+        self.assertGreaterEqual(after[1], 8.0, "the line is back in the frame")
+        self.assertLess(after[0], 8.0, "and not centred: it moved only as far as it had to")
 
     def test_repeated_paints_do_not_move_the_axis(self):
         view = self._view([0.8, 1.2])
@@ -314,16 +333,13 @@ class StableAxisTests(unittest.TestCase):
             view.grab()
             self.assertEqual(view.update_scale(), first)
 
-    def test_an_edit_that_raises_the_maximum_raises_the_ceiling(self):
+    def test_an_edit_that_raises_the_speed_raises_the_axis(self):
         view = self._view([1.0, 1.2])
-        self.assertAlmostEqual(view.update_scale()[1], sv_editor.SV_VISUAL_MAX, places=6)
+        view.current_time = 5000.0
+        before = view.update_scale()
         view.timing_points[1].set_sv(6.0)
         view.set_timing_points(view.timing_points)
-        self.assertGreater(view.update_scale()[1], 6.0)
-
-    def test_the_ceiling_never_drops_below_the_default(self):
-        view = self._view([0.2, 0.3])
-        self.assertAlmostEqual(view.update_scale()[1], sv_editor.SV_VISUAL_MAX, places=6)
+        self.assertGreater(view.update_scale()[1], before[1])
 
     def test_which_points_get_a_value_label_does_not_depend_on_scrolling(self):
         """Chaining the spacing rule from the last *labelled* point made the

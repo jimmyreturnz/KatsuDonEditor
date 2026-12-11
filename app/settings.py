@@ -133,7 +133,7 @@ SHORTCUT_DEFINITIONS: tuple[ShortcutDefinition, ...] = (
     ShortcutDefinition("tool_2", "Tool 2: Don / Green line", TOOLS_EDITOR_CATEGORY, "2", "editor"),
     ShortcutDefinition("tool_3", "Tool 3: Kat / Function", TOOLS_EDITOR_CATEGORY, "3", "editor"),
     ShortcutDefinition("tool_4", "Tool 4: Finisher / Scale SV", TOOLS_EDITOR_CATEGORY, "4", "editor"),
-    ShortcutDefinition("tool_5", "Tool 5: Slider", TOOLS_EDITOR_CATEGORY, "5", "editor"),
+    ShortcutDefinition("tool_5", "Tool 5: Slider / Brush", TOOLS_EDITOR_CATEGORY, "5", "editor"),
     ShortcutDefinition("tool_6", "Tool 6: Spinner", TOOLS_EDITOR_CATEGORY, "6", "editor"),
     ShortcutDefinition("tool_7", "Tool 7: New combo", TOOLS_EDITOR_CATEGORY, "7", "editor"),
 )

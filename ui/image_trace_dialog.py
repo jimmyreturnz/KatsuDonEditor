@@ -446,7 +446,7 @@ class ImageTraceDialog(QDialog):
         self.choose_button.clicked.connect(self.choose_image)
         top.addWidget(self.choose_button)
         column.addLayout(top)
-        self.canvas = TraceCanvas(self.tr("Drop a picture here"), self.tr("or click to choose  ·  PNG, JPG, WebP, BMP"))
+        self.canvas = TraceCanvas(self.tr("Drop a picture here"), self.tr("or click to choose  -  PNG, JPG, WebP, BMP"))
         self.canvas.clicked.connect(self.choose_image)
         column.addWidget(self.canvas, 1)
         self.status = QLabel()
@@ -679,7 +679,7 @@ class ImageTraceDialog(QDialog):
         self.import_button.setEnabled(bool(self.strokes))
         if self.strokes:
             points = sum(len(stroke) for stroke in self.strokes)
-            self._set_status(self.tr("{outlines} outlines · {points} points").format(
+            self._set_status(self.tr("{outlines} outlines - {points} points").format(
                 outlines=f"{len(self.strokes):,}", points=f"{points:,}"))
         else:
             self._set_status(self.tr("No outlines found. Try another Trace Mode, or move Threshold."), warn=True)

@@ -772,6 +772,189 @@ class SVEditorIntegrationTests(unittest.TestCase):
         self.assertEqual(len(created_dialogs), 1)
         self.assertGreater(len(self.state.document.timing_points), before)
 
+    def test_a_brush_stroke_writes_a_curve_over_the_notes_it_crosses(self):
+        """Ported from taiko-rs's brush: one drag from one speed to another is
+        one undo step of Generate SV's curve, with no dialog."""
+        view = self._sv_view()
+        view.resize(800, 200)
+        view.window_ms = 4000.0
+        view.current_time = 2000.0
+        view.tool = "brush"
+        strokes = []
+        view.brush_requested.connect(lambda *a: strokes.append(a))
+        before = len(self.state.document.timing_points)
+        top, bottom = view._graph_top(), view._graph_bottom()
+        x0, x1 = view.x_for_time(1000.0), view.x_for_time(3000.0)
+        _press(view, x0, view._sv_to_y(1.0, top, bottom))
+        _move(view, x1, view._sv_to_y(2.0, top, bottom))
+        self.assertIsNotNone(view._brush, "the stroke is live while dragging")
+        _release(view, x1, view._sv_to_y(2.0, top, bottom))
+        self.assertEqual(len(strokes), 1)
+        t0, v0, t1, v1 = strokes[0]
+        self.assertLess(t0, t1)
+        self.assertAlmostEqual(v0, 1.0, places=1)
+        self.assertAlmostEqual(v1, 2.0, places=1)
+        self.assertIsNone(view._brush)
+        self.assertGreater(len(self.state.document.timing_points), before, "the stroke reached the chart")
+        self.state.history.undo(self.state)
+        self.assertEqual(len(self.state.document.timing_points), before, "one stroke is one undo step")
+
+    def test_the_brush_curve_picker_shows_with_the_brush_and_is_the_dialogs_curve(self):
+        view = self._sv_view()
+        combo = self.window._tool_state.brush_curve_combo
+        self.window.sv_tool_buttons["brush"].setChecked(True)
+        self.assertEqual(view.tool, "brush")
+        self.assertFalse(combo.isHidden())
+        combo.setCurrentIndex(combo.findData("sin_in"))
+        self.assertEqual(self.window.settings.string_value("sv_generate/curve", ""), "sin_in")
+        self.assertEqual(view.brush_function(), "sin_in")
+        self.window.sv_tool_buttons["select"].setChecked(True)
+        self.assertTrue(combo.isHidden())
+
+    def test_a_generated_curve_is_named_with_its_ends_and_clicking_it_asks_to_edit(self):
+        """Taiko-rs's editor tells "Linear (1.10x -> 1.00x)" over a curve; here
+        the label is also the way in to the Generate SV panel."""
+        view = self._sv_view()
+        view.resize(800, 200)
+        view.window_ms = 4000.0
+        view.tool = "select"
+        notes = sorted(self.state.document.hit_objects, key=lambda note: note.time)
+        start, end = notes[1].time, notes[4].time
+        self.window._generate_sv(self.state.source_path, start, end, {
+            "initial_rate": 1.1, "final_rate": 1.0, "function": "linear", "placement": "notes",
+            "snap_divisor": 4, "position_offset": -5, "omit_barline": False,
+            "relative_to_final_bpm": False, "relative_bpm": None, "replace_existing": True, "oscillate": "",
+        })
+        view.refresh_points(self.state.document)
+        view.current_time = (start + end) / 2
+        image = QPixmap(800, 200)
+        view.render(image)
+        runs = view.curve_runs()
+        self.assertTrue(runs, "the curve is read back from the chart")
+        self.assertEqual(runs[0].function, "linear")
+        self.assertAlmostEqual(runs[0].start.value, 1.1, places=2)
+        self.assertEqual(len(view._label_rects), len(runs))
+        asked = []
+        view.curve_edit_requested.disconnect()
+        view.curve_edit_requested.connect(lambda *a: asked.append(a))
+        centre = view._label_rects[0][0].center()
+        _press(view, centre.x(), centre.y())
+        self.assertEqual(asked, [], "the first click picks the curve")
+        self.assertIsNotNone(view.picked_run())
+        view.render(image)
+        centre = view._label_rects[0][0].center()
+        _press(view, centre.x(), centre.y())
+        self.assertEqual(len(asked), 1, "a click on the picked curve opens the panel")
+        self.assertEqual(asked[0][2], "linear")
+        self.assertEqual(sv_editor.sv_curve_name("linear"), "Linear")
+
+        # Fixing: a handle drag rewrites values only, as one undo step.
+        times = sorted(p.time for p in self.state.document.timing_points if not p.uninherited)
+        steps = len(self.state.history.undo_stack)
+        top, bottom = view._graph_top(), view._graph_bottom()
+        view.render(image)
+        end = [r for r, e in view._handle_rects if e][0].center()
+        _press(view, end.x(), end.y())
+        for sv in (1.3, 1.6):
+            _move(view, end.x(), view._sv_to_y(sv, top, bottom))
+        _release(view, end.x(), view._sv_to_y(1.6, top, bottom))
+        view.refresh_points(self.state.document)
+        run = view.picked_run()
+        self.assertAlmostEqual(run.end.value, 1.6, places=1)
+        self.assertEqual(sorted(p.time for p in self.state.document.timing_points if not p.uninherited), times)
+        self.assertEqual(len(self.state.history.undo_stack), steps + 1)
+        view.rewrite_picked("sin")
+        view.refresh_points(self.state.document)
+        self.assertEqual(view.picked_run().function, "sin")
+        view.set_picked(None)
+        self.assertIsNone(view.picked)
+
+    def test_a_stroke_picks_its_curve_and_previews_the_lines_it_writes(self):
+        view = self._sv_view()
+        view.resize(800, 200)
+        view.window_ms = 4000.0
+        view.current_time = 2000.0
+        view.tool = "brush"
+        top, bottom = view._graph_top(), view._graph_bottom()
+        _press(view, view.x_for_time(1000.0), view._sv_to_y(1.0, top, bottom))
+        _move(view, view.x_for_time(3000.0), view._sv_to_y(2.0, top, bottom))
+        image = QPixmap(800, 200)
+        view.render(image)
+        _release(view, view.x_for_time(3000.0), view._sv_to_y(2.0, top, bottom))
+        view.refresh_points(self.state.document)
+        view.render(image)
+        self.assertIsNotNone(view.picked, "the written curve is picked, ready to fix")
+        self.assertTrue(view.selected_uids)
+
+    def test_the_window_ignores_slider_speeds_that_circles_never_play_at(self):
+        view = gui.SVEditorView()
+        view.scale_glide_ms = 0
+        view.resize(800, 200)
+        view.window_ms = 4000.0
+        view.current_time = 2000.0
+        view._notes = [gui.HitObject(256, 192, 1000 + i * 500, 1, 0) for i in range(5)]
+        view.set_timing_points([
+            TimingPoint(time=0.0, beat_length=500.0, uninherited_flag=1),
+            TimingPoint(time=900.0, beat_length=-100.0, uninherited_flag=0),
+            TimingPoint(time=3300.0, beat_length=-100.0 / 11.0, uninherited_flag=0),
+        ])
+        view.update_scale()
+        self.assertLess(view.scale_max, 11.0)
+
+    def _camera_view(self):
+        view = gui.SVEditorView()
+        view.scale_glide_ms = 0
+        view.resize(800, 200)
+        view.window_ms = 4000.0
+        view.set_timing_points([
+            TimingPoint.uninherited_at(0, 500.0),
+            TimingPoint.inherited_at(1000, 1.0),
+            TimingPoint.inherited_at(60000, 8.0),
+        ])
+        return view
+
+    def test_the_axis_is_a_fixed_size_window_that_follows_the_speed(self):
+        """Owner, 2026-12-10: a climb in speed reads as the graph rising with it,
+        not as a limit that grows while the line shrinks back in place."""
+        view = self._camera_view()
+        view.current_time = 1000.0
+        low, high = view.update_scale()
+        self.assertAlmostEqual(high / low, sv_editor.SV_WINDOW_RATIO, places=6)
+        view.current_time = 60000.0
+        raised_low, raised_high = view.update_scale()
+        self.assertAlmostEqual(raised_high / raised_low, sv_editor.SV_WINDOW_RATIO, places=6)
+        self.assertGreater(raised_low, low)
+        self.assertGreater(raised_high, high)
+
+    def test_the_window_eases_to_its_new_place_instead_of_jumping(self):
+        view = self._camera_view()
+        view.current_time = 1000.0
+        before = view.update_scale()
+        view.scale_glide_ms = sv_editor.SV_SCALE_GLIDE_MS
+        view.current_time = 60000.0
+        with patch("ui.sv_editor.reduced_motion", return_value=False):
+            view._cam_time -= 0.05
+            midway = view.update_scale()
+        goal = math.exp(view._cam_goal + math.log(sv_editor.SV_WINDOW_RATIO) / 2)
+        self.assertTrue(before[1] < midway[1] < goal, (before, midway, goal))
+
+    def test_a_stroke_holds_the_window_still_but_an_edge_pans_it(self):
+        view = self._camera_view()
+        view.current_time = 1000.0
+        view.set_tool("brush")
+        low, high = view.update_scale()
+        top, bottom = view._graph_top(), view._graph_bottom()
+        _press(view, view.x_for_time(1000.0), view._sv_to_y(1.0, top, bottom))
+        view.current_time = 60000.0
+        self.assertEqual(view.update_scale(), (low, high), "frozen for the stroke")
+        _move(view, view.x_for_time(2000.0), top)
+        view._pan_for(top, 0.5)
+        self.assertGreater(view.update_scale()[1], high, "pulled up: the window rises")
+        view._pan_for(bottom, 1.5)
+        self.assertLess(view.update_scale()[0], low, "pulled down: it falls")
+        _release(view, view.x_for_time(2000.0), bottom)
+        self.assertFalse(view._pan_timer.isActive())
+
     def test_dialog_prefill_keeps_existing_sv_precision(self):
         """-100/beat_length routinely lands on a repeating decimal (1.4286x
         here), so the rate spins need more than 2 decimals or the prefilled

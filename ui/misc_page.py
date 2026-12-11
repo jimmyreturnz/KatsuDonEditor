@@ -1052,12 +1052,12 @@ class MiscPage(QWidget):
             where = (tr("MainWindow", "selected in osu!") if document is self._osu_document
                      else tr("MainWindow", "being edited"))
             creator = values.get("Creator", "")
-            self.rate_banner.set_text(values.get("Title", ""), " · ".join(part for part in (
+            self.rate_banner.set_text(values.get("Title", ""), " - ".join(part for part in (
                 values.get("Artist", ""),
                 tr("MainWindow", "mapped by {name}").format(name=creator) if creator else "") if part))
-            self.rate_original.setText("  ·  ".join((
+            self.rate_original.setText("  -  ".join((
                 f"<b>[{escape(values.get('Version', document.version))}]</b>",
-                tr("MainWindow", "{0:.0f} BPM  ·  {1}  ·  OD {2:g}  ·  HP {3:g}").format(bpm, _clock(length), od, hp),
+                tr("MainWindow", "{0:.0f} BPM  -  {1}  -  OD {2:g}  -  HP {3:g}").format(bpm, _clock(length), od, hp),
                 f"<i>{where}</i>")))
         table = self.rate_table
         table.setRowCount(len(self.rate_rows))
@@ -1120,7 +1120,7 @@ class MiscPage(QWidget):
             if reused:
                 notes.append(tr("MainWindow", "Already rendered, reused: {0}").format(
                     ", ".join(f"{rate_change.rate_text(row.rate)}x" for row in reused)))
-        self.rate_note.setText("  ·  ".join(notes))
+        self.rate_note.setText("  -  ".join(notes))
 
     def _existing_audio(self, document, row: "RateRow") -> str | None:
         stem = rate_change.audio_name(document.audio_filename, row.rate, row.pitch, "")

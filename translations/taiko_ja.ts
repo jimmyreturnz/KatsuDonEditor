@@ -175,16 +175,16 @@
             <translation>暗い背景に白・明るい色で描かれた絵：光るシンボル、反転した線画。</translation>
         </message>
         <message>
-            <source>or click to choose  ·  PNG, JPG, WebP, BMP</source>
-            <translation>またはクリックして選択  ·  PNG, JPG, WebP, BMP</translation>
+            <source>or click to choose  -  PNG, JPG, WebP, BMP</source>
+            <translation>またはクリックして選択  -  PNG, JPG, WebP, BMP</translation>
         </message>
         <message>
             <source>points in this circle</source>
             <translation>この円の点数</translation>
         </message>
         <message>
-            <source>{outlines} outlines · {points} points</source>
-            <translation>輪郭 {outlines} 個 · 点 {points} 個</translation>
+            <source>{outlines} outlines - {points} points</source>
+            <translation>輪郭 {outlines} 個 - 点 {points} 個</translation>
         </message>
     </context>
     <context>
@@ -2953,6 +2953,14 @@ Every beatmap in it is checked once for taiko difficulties, and the result is re
             <translation>4. SVをスケール</translation>
         </message>
         <message>
+            <source>The curve the brush draws</source>
+            <translation>ブラシが描くカーブ</translation>
+        </message>
+        <message>
+            <source>5. Brush</source>
+            <translation>5. ブラシ</translation>
+        </message>
+        <message>
             <source>Scale SV</source>
             <translation>SVをスケール</translation>
         </message>
@@ -3213,8 +3221,8 @@ Every beatmap in it is checked once for taiko difficulties, and the result is re
             <translation>HP</translation>
         </message>
         <message>
-            <source>{0:.0f} BPM  ·  {1}  ·  OD {2:g}  ·  HP {3:g}</source>
-            <translation>{0:.0f} BPM  ·  {1}  ·  OD {2:g}  ·  HP {3:g}</translation>
+            <source>{0:.0f} BPM  -  {1}  -  OD {2:g}  -  HP {3:g}</source>
+            <translation>{0:.0f} BPM  -  {1}  -  OD {2:g}  -  HP {3:g}</translation>
         </message>
         <message>
             <source>+ Add</source>
@@ -4111,6 +4119,14 @@ Every beatmap in it is checked once for taiko difficulties, and the result is re
             <translation>ヒットサウンド</translation>
         </message>
         <message>
+            <source>Standard hitsounds</source>
+            <translation>標準ヒットサウンド</translation>
+        </message>
+        <message>
+            <source>Play the skin&apos;s normal-hitnormal / normal-hitclap samples, as osu!&apos;s editor does, instead of its taiko-normal-* ones. A skin without them keeps its taiko samples.</source>
+            <translation>osu!のエディタと同じく、スキンのtaiko-normal-*ではなくnormal-hitnormal / normal-hitclapのサンプルを再生します。これらが無いスキンはtaikoのサンプルのままです。</translation>
+        </message>
+        <message>
             <source>Hitsound volume</source>
             <translation>ヒットサウンドの音量</translation>
         </message>
@@ -4323,8 +4339,8 @@ Every beatmap in it is checked once for taiko difficulties, and the result is re
             <translation>ツール4: 大音符 / SVスケール</translation>
         </message>
         <message>
-            <source>Tool 5: Slider</source>
-            <translation>ツール5: スライダー</translation>
+            <source>Tool 5: Slider / Brush</source>
+            <translation>ツール5: スライダー / ブラシ</translation>
         </message>
         <message>
             <source>Tool 6: Spinner</source>

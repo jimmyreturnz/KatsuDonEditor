@@ -341,6 +341,10 @@ class SettingsDialog(QDialog):
         hits = page.group(self.tr("Hitsounds"))
         self.hitsounds_enabled = QCheckBox(self.tr("Hitsounds"))
         hits.switch(self.hitsounds_enabled, self.tr("The skin's own samples when a skin is chosen."))
+        self.standard_hitsounds = QCheckBox(self.tr("Standard hitsounds"))
+        standard_row = hits.switch(self.standard_hitsounds, self.tr(
+            "Play the skin's normal-hitnormal / normal-hitclap samples, as osu!'s editor does, "
+            "instead of its taiko-normal-* ones. A skin without them keeps its taiko samples."))
         self.hitsound_volume = QSpinBox()
         self.hitsound_volume.setRange(0, 100)
         self.hitsound_volume.setSuffix("%")
@@ -355,7 +359,7 @@ class SettingsDialog(QDialog):
                                   "latency is already covered by Music offset below, because the "
                                   "notes leave through the same output as the song."
                               ))
-        self._hitsound_rows = (volume_row, offset_row)
+        self._hitsound_rows = (standard_row, volume_row, offset_row)
         for row in self._hitsound_rows:
             self.hitsounds_enabled.toggled.connect(row.setEnabled)
 
@@ -587,6 +591,7 @@ class SettingsDialog(QDialog):
             self.settings.bool_value(updater.SETTING_CHECK_ON_STARTUP, True)
         )
         self.hitsounds_enabled.setChecked(self.settings.bool_value("audio/hitsounds_enabled", True))
+        self.standard_hitsounds.setChecked(self.settings.bool_value("audio/standard_hitsounds", False))
         self.page_click_enabled.setChecked(self.settings.bool_value("audio/page_click", True))
         self.hitsound_volume.setValue(self.settings.int_value("audio/hitsound_volume", 70))
         self.hitsound_offset_ms.setValue(self.settings.int_value(
@@ -639,6 +644,7 @@ class SettingsDialog(QDialog):
             self.check_updates_on_startup.setChecked(True)
         elif page == "audio":
             self.hitsounds_enabled.setChecked(True)
+            self.standard_hitsounds.setChecked(False)
             self.page_click_enabled.setChecked(True)
             self.hitsound_volume.setValue(70)
             self.hitsound_offset_ms.setValue(DEFAULT_HITSOUND_OFFSET_MS)
@@ -702,6 +708,7 @@ class SettingsDialog(QDialog):
             updater.SETTING_CHECK_ON_STARTUP, self.check_updates_on_startup.isChecked()
         )
         self.settings.set_value("audio/hitsounds_enabled", self.hitsounds_enabled.isChecked())
+        self.settings.set_value("audio/standard_hitsounds", self.standard_hitsounds.isChecked())
         self.settings.set_value("audio/page_click", self.page_click_enabled.isChecked())
         self.settings.set_value("audio/hitsound_volume", self.hitsound_volume.value())
         self.settings.set_value("audio/hitsound_offset_ms", self.hitsound_offset_ms.value())

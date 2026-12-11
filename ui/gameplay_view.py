@@ -6,7 +6,7 @@ from PySide6.QtCore import QVariantAnimation, QPointF, QRect, QRectF, Qt, QEasin
 from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import QApplication, QWidget
 from ui.smooth_scroll import reduced_motion
-from library.skin import TaikoSkin
+from library.skin import COMBO_SCALE, TaikoSkin
 from ui import theme
 from osu_io.timing import (
     TimingPoint,
@@ -1360,6 +1360,7 @@ class GameplayViewerView(QWidget):
         painter.setOpacity(1.0)
         if self._autoplay_shown():
             self._draw_input_drum(painter, center_y)
+            self._draw_combo(painter)
         self._draw_flashlight(painter)
         self._draw_past_osu_edge(painter)
 
@@ -1436,6 +1437,22 @@ class GameplayViewerView(QWidget):
                 painter.setOpacity(alpha)
                 painter.drawPixmap(QPointF(x * unit, y * unit), pixmap)
         painter.restore()
+
+    def _draw_combo(self, painter) -> None:
+        """The autoplay's combo: the skin's `combo-N` numbers, centred on the
+        input drum (owner, 2026-12-09: taiko keeps it in the middle of the left
+        keys, not at the screen corner lazer's osu! HUD uses), at 1.28x
+        (`TaikoLegacySkinTransformer`). A perfect run, so it is every circle
+        the playhead has passed -- what `flashlight_combo` counts. Nothing is
+        shown at 0, as in game."""
+        count = self.flashlight_combo()
+        if count <= 0:
+            return
+        unit = self.height() / PLAYFIELD_UNIT
+        pixmap = self.skin.combo_count(count, unit * COMBO_SCALE)
+        if pixmap is not None:
+            painter.drawPixmap(QPointF(INPUT_DRUM_WIDTH / 2.0 * unit - pixmap.width() / 2.0,
+                                       self.height() / 2.0 - pixmap.height() / 2.0), pixmap)
 
     def _draw_builtin_half(self, painter, half, center_y, alpha) -> None:
         """A drum half for a skin with no art for it: a half disc (don) or

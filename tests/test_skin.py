@@ -104,6 +104,15 @@ class AvailableSkinsTests(unittest.TestCase):
         (folder / "taiko-normal-hitnormal.wav").write_bytes(b"RIFF")
         self.assertEqual(skin.available_skins(self.root), ["sounds only"])
 
+    def test_standard_hitsounds_are_the_normal_hit_files_not_the_taiko_ones(self):
+        """Issue #4: osu!'s editor plays normal-hitnormal, play plays taiko-normal-hitnormal."""
+        folder = self._skin("both")
+        for name in ("normal-hitnormal.wav", "normal-hitclap.ogg", "taiko-normal-hitnormal.wav"):
+            (folder / name).write_bytes(b"RIFF")
+        self.assertEqual(skin.sound_paths(folder, skin.STANDARD_SOUNDS),
+                         {"normal": folder / "normal-hitnormal.wav", "clap": folder / "normal-hitclap.ogg"})
+        self.assertEqual(skin.sound_paths(folder), {"normal": folder / "taiko-normal-hitnormal.wav"})
+
     def test_the_list_is_sorted_case_insensitively(self):
         for name in ("zebra", "Apple", "mango"):
             _write_png(self._skin(name) / "taikohitcircle.png", QColor("white"))

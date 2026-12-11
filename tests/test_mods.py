@@ -205,6 +205,13 @@ class ModToggleTests(_Window):
         for button, *_ in self.window._custom_rate_controls:
             self.assertFalse(button.isChecked())
 
+    def test_dragging_through_100_keeps_the_pitch_box_ticked(self):
+        _, slider, box, _ = self.window._custom_rate_controls[0]
+        box.setChecked(True)
+        for value in (90, 100, 110, 60, 75):
+            slider.setValue(value)
+            self.assertTrue(box.isChecked(), value)
+
     def test_the_custom_rate_comes_back_next_time(self):
         self.window._choose_custom_rate(1.3, True)
         second = gui.MainWindow()

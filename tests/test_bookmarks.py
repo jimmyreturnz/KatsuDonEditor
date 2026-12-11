@@ -3,8 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QEnterEvent
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -34,52 +33,23 @@ class BookmarkTests(WindowTestCase):
         QTest.mouseClick(self.bar, Qt.LeftButton, Qt.NoModifier, QPoint(x, y))
 
     def _button(self, index: int):
+        """The strip's own buttons beside the bar, not a floating row."""
         from PySide6.QtWidgets import QPushButton
-        return self.bar.bookmark_toolbar().findChildren(QPushButton)[index]
+        group = self.window._bookmark_group(self.bar)
+        self._groups = getattr(self, "_groups", []) + [group]
+        return group.findChildren(QPushButton)[index]
 
-    def test_the_toolbar_floats_over_the_bars_left_end_and_moves_nothing(self):
-        """Owner, 2026-11-04: osu!'s row, fixed just above the bar, shown on
-        hover and outside every layout."""
+    def test_the_buttons_sit_in_the_strip_beside_the_bar_with_the_mods_below_by_the_speeds(self):
+        """Owner, 2026-12-10: the floating row was never right. Bookmarks sit
+        where the mods were, and the mods moved down by the playback speeds."""
+        from PySide6.QtWidgets import QPushButton
         self.window.resize(1600, 900); self.window.show(); QApplication.processEvents()
-        geometry = self.bar.geometry()
-        QApplication.sendEvent(self.bar, QEnterEvent(QPointF(5, 5), QPointF(5, 5), QPointF(5, 5)))
-        toolbar = self.bar.bookmark_toolbar()
-        self.assertTrue(toolbar.isVisible())
-        self.assertIs(toolbar.parentWidget(), self.window)
-        corner = self.bar.mapTo(self.window, QPoint(0, 0))
-        self.assertEqual(toolbar.x(), corner.x())
-        self.assertLess(toolbar.geometry().bottom(), corner.y(), "above the bar, not over it")
-        self.assertEqual(self.bar.geometry(), geometry)
-
-    def test_the_toolbar_goes_the_moment_the_cursor_leaves_it(self):
-        """Owner, 2026-11-04: no lingering. It sits flush on the bar, so the
-        cursor can cross from one to the other without it closing."""
-        from unittest.mock import patch
-        self.window.resize(1600, 900); self.window.show(); QApplication.processEvents()
-        QApplication.sendEvent(self.bar, QEnterEvent(QPointF(5, 5), QPointF(5, 5), QPointF(5, 5)))
-        toolbar = self.bar.bookmark_toolbar()
-        self.assertEqual(toolbar.geometry().bottom() + 1, self.bar.mapTo(self.window, QPoint(0, 0)).y())
-        on_toolbar = toolbar.mapToGlobal(QPoint(5, 5))
-        with patch("ui.chart_views.QCursor.pos", return_value=on_toolbar):
-            QApplication.sendEvent(self.bar, QEvent(QEvent.Leave))
-        self.assertTrue(toolbar.isVisible(), "crossing onto the row keeps it")
-        away = self.window.mapToGlobal(QPoint(800, 5))
-        with patch("ui.chart_views.QCursor.pos", return_value=away):
-            QApplication.sendEvent(toolbar, QEvent(QEvent.Leave))
-        self.assertFalse(toolbar.isVisible(), "gone at once, no timer")
-
-    def test_the_toolbar_goes_with_the_page(self):
-        """Owner, 2026-11-05: back to song select with the cursor still on
-        the bar, the row stayed floating over the library. It is the
-        window's child, so it needs telling."""
-        from ui import gui
-        self.window.resize(1600, 900); self.window.show()
-        self.window._show_page(gui.PAGE_EDITOR); QApplication.processEvents()
-        QApplication.sendEvent(self.bar, QEnterEvent(QPointF(5, 5), QPointF(5, 5), QPointF(5, 5)))
-        toolbar = self.bar.bookmark_toolbar()
-        self.assertTrue(toolbar.isVisible())
-        self.window._show_page(gui.PAGE_LIBRARY); QApplication.processEvents()
-        self.assertFalse(toolbar.isVisible())
+        strip_row = self.bar.parentWidget()
+        self.assertTrue(any(b.text() == "+" for b in strip_row.findChildren(QPushButton)),
+                        "bookmark buttons are in the bar's own row")
+        mods = self.window._mod_buttons[0]["HD"]
+        self.assertFalse(strip_row.isAncestorOf(mods), "mods are not in the strip")
+        self.assertTrue(self.window.editor_status_box.isAncestorOf(mods), "they are with the speeds")
 
     def test_plus_adds_at_the_playhead_snapped_and_undo_takes_it_away(self):
         before = self._bookmarks()

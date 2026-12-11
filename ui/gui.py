@@ -2657,6 +2657,10 @@ class MainWindow(QMainWindow):
         self.latest_audio_position = 0.0
         self._source_report_clock = QElapsedTimer()
         self._source_report_clock.start()
+        # How old that report already was when it arrived -- see
+        # _player_position_changed. Zero whenever the base is set here rather
+        # than by a report (play, seek, rate change), since then "now" is exact.
+        self._source_report_age_ms = 0.0
         # Seeks sent to the engine whose report has not come back yet, oldest
         # first. The engine reports every seek with its exact target, in order,
         # so a report matching the oldest is that seek's echo -- and stale if a
@@ -11296,7 +11300,7 @@ class MainWindow(QMainWindow):
         # it on the old rate first, then let the new one run from there.
         rate=float(rate)
         self.latest_audio_position=self._source_clock_position()
-        self._source_report_clock.restart()
+        self._restart_source_clock()
         self.audio_anchor_position=self._predicted_audio_position();self.audio_anchor_clock.restart()
         self._last_predicted_position=self.audio_anchor_position
         self.player.setPlaybackRate(rate)
@@ -11359,7 +11363,7 @@ class MainWindow(QMainWindow):
             self._set_views_playing(True)
             self.player.play()
             self.audio_anchor_clock.restart()
-            self._source_report_clock.restart()
+            self._restart_source_clock()
             self._last_predicted_position=self.audio_anchor_position
             self._awaiting_rate_report=False
             self.play_button.setText(tr("MainWindow", "Pause"))
@@ -11377,7 +11381,7 @@ class MainWindow(QMainWindow):
         which is a third of the screen at the 20ms zoom floor.
         """
         position=max(0.0,float(position)); self.audio_anchor_position=position; self.latest_audio_position=position
-        self.audio_anchor_clock.restart(); self._source_report_clock.restart(); self._last_predicted_position=position
+        self.audio_anchor_clock.restart(); self._restart_source_clock(); self._last_predicted_position=position
         self._awaiting_rate_report=False
         # No hitsound cursor to move: `TimeStretcher.reset` drops the mixer's
         # voices and watermark with the overlap tail, so the seek below is the
@@ -11486,6 +11490,12 @@ class MainWindow(QMainWindow):
         self.timeline_info.setText(
             f"{self._info_prefix}{format_time(value)}{self._info_suffix}")
 
+    def _restart_source_clock(self) -> None:
+        """Base the source clock on `latest_audio_position` *now*: set here,
+        not by a report, so it carries no report age."""
+        self._source_report_clock.restart()
+        self._source_report_age_ms = 0.0
+
     def _source_clock_position(self) -> float:
         """osu!'s framedSourceClock: the last backend report, extrapolated
         forward by elapsed real time * rate while playing.
@@ -11497,7 +11507,11 @@ class MainWindow(QMainWindow):
         """
         position = float(self.latest_audio_position)
         if self.player.playbackState() == QMediaPlayer.PlayingState:
-            position += self._source_report_clock.nsecsElapsed() / 1_000_000.0 * self.player.playbackRate()
+            # From when the engine *read* the position, not when its report
+            # reached this thread: the report's age on arrival is part of the
+            # real time that has passed since (`_player_position_changed`).
+            elapsed_ms = self._source_report_clock.nsecsElapsed() / 1_000_000.0 + self._source_report_age_ms
+            position += elapsed_ms * self.player.playbackRate()
         return position
 
     def _advance_interpolated_clock(self, frame_elapsed_ms: float) -> None:
@@ -11539,7 +11553,7 @@ class MainWindow(QMainWindow):
             # passes (`_Engine._set_starved`). Run on, the playhead left the
             # audio behind, and a pause there resumed from two places at once.
             self.audio_anchor_clock.restart()
-            self._source_report_clock.restart()
+            self._restart_source_clock()
             return
         source = self._source_clock_position()
 
@@ -11602,22 +11616,31 @@ class MainWindow(QMainWindow):
             # adopting while paused.
             if abs(position - self.latest_audio_position) >= 1.0:
                 self.latest_audio_position = float(position)
-                self._source_report_clock.restart()
+                self._restart_source_clock()
                 self.audio_anchor_position = float(position)
                 self.audio_anchor_clock.restart()
                 self._last_predicted_position = float(position)
             return
         self.latest_audio_position = float(position)
         self._source_report_clock.restart()
+        # How long ago the engine read this position. The report crossed a
+        # thread queue to get here, and a paint or layout pass on this thread
+        # can hold it for several milliseconds; extrapolating from *arrival*
+        # put the source clock that far behind the music, times the rate --
+        # at 2x a 6ms hold was 12ms of song time. 0 for a player that cannot
+        # say (a test's stand-in) or for a position that is not a fresh report.
+        age = getattr(self.player, "report_age_ms", None)
+        self._source_report_age_ms = float(age(position)) if callable(age) else 0.0
         if self._awaiting_rate_report:
             # First word from the backend since the rate changed, so it is the
             # only trustworthy thing in the room: re-anchor on it outright
             # rather than blending toward it from a clock that spent the stall
             # frozen at the old position.
             self._awaiting_rate_report = False
-            self.audio_anchor_position = float(position)
+            anchored = self._source_clock_position()
+            self.audio_anchor_position = anchored
             self.audio_anchor_clock.restart()
-            self._last_predicted_position = float(position)
+            self._last_predicted_position = anchored
 
     def _render_gameplay_frame(self, paced_ns: int | None = None) -> None:
         """One frame. `paced_ns` is a vsync frame's time on the refresh grid

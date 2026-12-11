@@ -84,6 +84,7 @@ import audioop
 import math
 from bisect import bisect_left
 from operator import mul
+from time import perf_counter_ns
 
 from PySide6.QtCore import (
     QElapsedTimer, QMetaObject, QObject, Qt, QThread, QTimer, QUrl, Signal, Slot,
@@ -877,6 +878,18 @@ class TimeStretcher:
 
 
 
+def report_clock_ms() -> float:
+    """One monotonic clock both threads read: the engine stamps each position
+    report with it, the window measures the report's age against it."""
+    return perf_counter_ns() / 1_000_000.0
+
+
+# A report older than this is not a delivery delay but a stall the window
+# already handles on its own (a rate change, a starved decode, a seek), so
+# its age is not added to the playhead.
+MAX_REPORT_AGE_MS = 50.0
+
+
 class _Engine(QObject):
     """Decoder, sink and pump. Lives on the audio thread and owns every Qt audio
     object here, because a QAudioSink may only be used from the thread that made
@@ -886,7 +899,13 @@ class _Engine(QObject):
     queued signals, which is why no lock appears anywhere in this file.
     """
 
-    position_changed = Signal(float)
+    # (song position ms, `report_clock_ms()` when it was read). The second
+    # value is what lets gui.py extrapolate from the moment the sample was
+    # *read* rather than the moment the queued signal reached the GUI thread:
+    # that hop is usually a fraction of a millisecond, but a busy paint or
+    # layout pass holds it for several, and every one of those milliseconds
+    # used to land on the playhead as lag -- times the playback rate.
+    position_changed = Signal(float, float)
     duration_changed = Signal(int)
     state_changed = Signal(object)
     # Playing, but the track is not decoded as far as the read head yet, so
@@ -1108,7 +1127,7 @@ class _Engine(QObject):
         collapses into the one rebuild the burst ends on, and the sink already
         playing keeps playing right up to that landing instead of going quiet.
         """
-        self.position_changed.emit(position_ms)
+        self.position_changed.emit(position_ms, report_clock_ms())
         if self._sink is not None and self._state == QMediaPlayer.PlayingState:
             now = self._seek_clock.elapsed()
             if self._last_seek_wall is not None and now - self._last_seek_wall < SEEK_COALESCE_MS:
@@ -1356,7 +1375,7 @@ class _Engine(QObject):
             # with a notch every 25ms, all of them during a parked seek. The
             # window already holds the target and extrapolates from it.
             return
-        self.position_changed.emit(self._position_ms())
+        self.position_changed.emit(self._position_ms(), report_clock_ms())
 
     def _set_starved(self, starved: bool) -> None:
         """Say when playback is waiting on the decode (owner, 2026-10-18).
@@ -1477,6 +1496,7 @@ class TrackPlayer(QObject):
         self._engine.error_occurred.connect(self.errorOccurred)
 
         self._position_ms = 0.0
+        self._position_sampled_at_ms = 0.0
         self._duration_ms = 0
         self._state = QMediaPlayer.StoppedState
         self._starved = False
@@ -1486,10 +1506,20 @@ class TrackPlayer(QObject):
 
     # -- what the window reads (cached: the engine is on another thread) ------
 
-    @Slot(float)
-    def _on_position(self, position_ms: float) -> None:
+    @Slot(float, float)
+    def _on_position(self, position_ms: float, sampled_at_ms: float) -> None:
         self._position_ms = position_ms
+        self._position_sampled_at_ms = sampled_at_ms
         self.positionChanged.emit(position_ms)
+
+    def report_age_ms(self, position_ms: float) -> float:
+        """How long ago the engine read `position_ms`, if it is the report
+        being delivered right now; 0 for anything else, so a position passed
+        in from elsewhere is never aged by an unrelated report's timestamp."""
+        if position_ms != self._position_ms:
+            return 0.0
+        age = report_clock_ms() - self._position_sampled_at_ms
+        return age if 0.0 <= age <= MAX_REPORT_AGE_MS else 0.0
 
     @Slot(bool)
     def _on_starved(self, starved: bool) -> None:
@@ -1550,6 +1580,7 @@ class TrackPlayer(QObject):
 
     def setPosition(self, position_ms) -> None:
         self._position_ms = float(position_ms)
+        self._position_sampled_at_ms = report_clock_ms()
         self._seek.emit(float(position_ms))
 
     def set_seek_hold_ms(self, hold_ms) -> None:

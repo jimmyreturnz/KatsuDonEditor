@@ -35,6 +35,31 @@ class RimClockTests(unittest.TestCase):
             widget.hide()
             self.assertFalse(clock._timer.isActive())
 
+    def test_driven_it_ticks_from_the_render_loop_not_its_timer(self):
+        """While the song plays the views repaint every frame anyway; a rim
+        tick on its own timer cost a second full repaint of the chart under
+        it. Driven, it ticks inside the frame, at most every RIM_FRAME_MS."""
+        clock = motion.RimClock.shared()
+        widget = QWidget()
+        calls = []
+        self.addCleanup(clock.set_driven, False)
+        with mock.patch.object(motion, "reduced_motion", return_value=False):
+            motion.tick_while_shown(widget, lambda: calls.append(1))
+            widget.show()
+            self.addCleanup(widget.hide)
+            self.assertTrue(clock._timer.isActive())
+            clock.set_driven(True)
+            self.assertFalse(clock._timer.isActive(), "the frame loop ticks it now")
+            clock._last_tick_ms = clock._elapsed.elapsed() - motion.RIM_FRAME_MS
+            clock.drive()
+            self.assertEqual(len(calls), 1)
+            clock.drive()
+            self.assertEqual(len(calls), 1, "a 240Hz loop must not tick it 240 times a second")
+            clock.set_driven(False)
+            self.assertTrue(clock._timer.isActive(), "back on its own timer when the song stops")
+            clock.drive()
+            self.assertEqual(len(calls), 1, "drive does nothing undriven")
+
     def test_a_still_rim_is_drawn_in_one_place(self):
         """Under reduced motion the lights stay put rather than vanishing."""
         with mock.patch.object(motion, "reduced_motion", return_value=True):

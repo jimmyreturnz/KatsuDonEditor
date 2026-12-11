@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TS_PATH = ROOT / "translations" / "taiko_ja.ts"
 
 SOURCE_FILES = ("ui/gui.py", "ui/settings_dialog.py", "ui/image_trace_dialog.py", "app/updater.py",
+                "ui/tutorial.py",
                 "audio/offset_calibration.py", "ui/config_sheet.py",
                 "ui/dialogs.py", "ui/common.py", "ui/misc_page.py")
 

@@ -104,6 +104,7 @@ from ui.dialogs import (
     SVFunctionDialog, SaveSelectionDialog,
 )
 from ui.gameplay_view import GameplayViewerView
+from ui.volume_overlay import VolumeOverlay
 from ui.song_select import LibraryPageController
 from ui.editor_keys import EditorKeys
 
@@ -2628,12 +2629,17 @@ class MainWindow(QMainWindow):
                     ):
                         view._update_drag_selection()
         if self.drawing_dialog_active and kind==QEvent.MouseButtonPress:return super().eventFilter(watched,event)
+        if kind==QEvent.Wheel and watched is self._volume_overlay:
+            self._volume_overlay.wheelEvent(event)
+            return True
+        if kind==QEvent.Wheel and self._alt_wheel_is_volume(watched, event):
+            return True
         if kind==QEvent.Wheel:
             target = self._page_wheel_target(watched)
             if target is not None:
                 target.wheelEvent(event)
                 return True
-        if kind==QEvent.Wheel and hasattr(self,"timeline"):
+        if kind==QEvent.Wheel and hasattr(self,"timeline") and isinstance(watched, QWidget):
             modifiers=event.modifiers() | QApplication.keyboardModifiers()
             alt_down=bool(modifiers & Qt.AltModifier)
             if alt_down:
@@ -2745,10 +2751,51 @@ class MainWindow(QMainWindow):
 
     def _set_volumes(self, music_percent: int, hitsound_percent: int) -> None:
         """Every player a volume slider governs: the editor's song, its
-        hitsounds, and song select's preview, which is a separate player."""
-        self.player.setVolume(music_percent / 100.0)
-        self.hitsounds.set_volume(hitsound_percent / 100.0)
-        self._library.set_preview_volume(music_percent / 100.0)
+        hitsounds, and song select's preview, which is a separate player.
+        The master volume scales all three."""
+        master = self.settings.int_value("audio/master_volume", 100) / 100.0
+        self.player.setVolume(music_percent / 100.0 * master)
+        self.hitsounds.set_volume(hitsound_percent / 100.0 * master)
+        self._library.set_preview_volume(music_percent / 100.0 * master)
+
+    ALT_WHEEL_VOLUMES = (
+        (Qt.ShiftModifier, "audio/hitsound_volume", 70, 1),
+        (Qt.ControlModifier, "audio/music_volume", 65, 2),
+        (Qt.NoModifier, "audio/master_volume", 100, 0),
+    )
+
+    def _set_volume_slot(self, slot: int, value: int) -> None:
+        """Set meter `slot` (master, effect, music), apply it live and show the panel."""
+        rows = sorted(self.ALT_WHEEL_VOLUMES, key=lambda row: row[3])
+        self.settings.set_value(rows[slot][1], max(0, min(100, value)))
+        self._set_volumes(self.settings.int_value("audio/music_volume", 65),
+                          self.settings.int_value("audio/hitsound_volume", 70))
+        self._volume_overlay.show_levels([self.settings.int_value(k, d) for _m, k, d, _s in rows], slot)
+
+    def _alt_wheel_is_volume(self, watched, event) -> bool:
+        """Alt+wheel off a chart changes volume, as in osu!: master, with Shift
+        the hitsounds, with Ctrl the song. Over a chart view it stays the snap.
+        A combo box, spin box or slider under the pointer keeps its own wheel."""
+        modifiers = event.modifiers() | QApplication.keyboardModifiers()
+        if not modifiers & Qt.AltModifier or not isinstance(watched, QWidget):
+            return False
+        if isinstance(watched, (QComboBox, QAbstractSpinBox, QAbstractSlider, SnapSlider)):
+            return False
+        chart = (TimelineGameplay, SVEditorView, GameplayViewerView)
+        widget = watched
+        while widget is not None:
+            if isinstance(widget, chart):
+                return False
+            widget = widget.parentWidget()
+        angle, pixel = event.angleDelta(), event.pixelDelta()
+        delta = angle.y() or angle.x() or pixel.y() or pixel.x()
+        if delta:
+            for modifier, key, default, slot in self.ALT_WHEEL_VOLUMES:
+                if modifier == Qt.NoModifier or modifiers & modifier:
+                    self._set_volume_slot(slot, self.settings.int_value(key, default) + (5 if delta > 0 else -5))
+                    break
+        event.accept()
+        return True
 
     def _register_chart_view(self, view) -> None:
         """Take a chart view into the playhead broadcast, skin and all.
@@ -3026,6 +3073,8 @@ class MainWindow(QMainWindow):
         self._build_status_bar()
 
         self._build_toast()
+        self._volume_overlay = VolumeOverlay(self.page_stack)
+        self._volume_overlay.changed.connect(self._set_volume_slot)
         self._ripples = [PressRipple(button) for button in self.findChildren(QPushButton)]
 
         self._change_playback_speed(1.0)

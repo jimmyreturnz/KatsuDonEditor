@@ -201,7 +201,17 @@ def skin_version(folder: Path) -> float:
     return 1.0
 
 
+COMBO_TIGHTEN = 5  # owner, 2026-12-22: digits sat too far apart; extra overlap beyond the skin's own
 COMBO_SCALE = 1.28  # ppy/osu TaikoLegacySkinTransformer: the HUD combo counter's Scale
+
+
+def _plain_pixmap(path: Path) -> QPixmap:
+    """Qt loads an `@2x` file at devicePixelRatio 2, which draws it at half the
+    size its pixel count says: the combo canvas is built in pixels, so a glyph
+    left at 2 landed in the canvas's top half."""
+    pixmap = QPixmap(str(path))
+    pixmap.setDevicePixelRatio(1.0)
+    return pixmap
 
 
 def combo_font_paths(folder: Path) -> tuple[dict[str, Path], int]:
@@ -420,7 +430,7 @@ class TaikoSkin:
         self._counts: dict[tuple, QPixmap] = {}
         if folder is not None and folder.is_dir():
             paths, self._combo_overlap = combo_font_paths(folder)
-            glyphs = {g: (QPixmap(str(p)), 2.0 if "@2x" in p.name.lower() else 1.0)
+            glyphs = {g: (_plain_pixmap(p), 2.0 if "@2x" in p.name.lower() else 1.0)
                       for g, p in paths.items()}
             self._glyphs = {} if any(px.isNull() for px, _ in glyphs.values()) else glyphs
             self.sounds = sound_paths(folder)
@@ -483,7 +493,7 @@ class TaikoSkin:
             if ink_bottom <= ink_top:
                 ink_top, ink_bottom = 0, tallest
             digits = [faces[char] for char in str(count)]
-            step = -round(self._combo_overlap * px_per_unit)
+            step = -round((self._combo_overlap + COMBO_TIGHTEN) * px_per_unit)
             canvas = QPixmap(max(1, sum(f.width() + step for f in digits) - step), tallest)
             canvas.fill(Qt.transparent)
             painter = QPainter(canvas)

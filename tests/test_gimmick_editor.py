@@ -3003,15 +3003,28 @@ class GimmickWheelTests(_GimmickFixture, unittest.TestCase):
             for f in self.window._gimmick_views
         ]
 
-    def test_alt_wheel_over_the_page_background_changes_the_snap(self):
+    def test_alt_wheel_over_a_chart_changes_the_snap(self):
+        combo = self.window.gimmick_snap_combo
+        combo.setCurrentIndex(combo.findData(4))
+        layer = self.layers[0]
+
+        QApplication.sendEvent(layer, _wheel(layer, 120, Qt.AltModifier))
+
+        self.assertEqual(self.window._gimmick_snap_divisor(), 5)
+        for other in self.layers:
+            self.assertEqual(other.snap_divisor, 5)
+
+    def test_alt_wheel_off_a_chart_changes_the_master_volume(self):
+        self.window.settings.set_value("audio/master_volume", 50)
         combo = self.window.gimmick_snap_combo
         combo.setCurrentIndex(combo.findData(4))
 
         QApplication.sendEvent(self.page, _wheel(self.page, 120, Qt.AltModifier))
 
-        self.assertEqual(self.window._gimmick_snap_divisor(), 5)
-        for layer in self.layers:
-            self.assertEqual(layer.snap_divisor, 5)
+        self.assertEqual(self.window.settings.int_value("audio/master_volume", 100), 55)
+        self.assertFalse(self.window._volume_overlay.isHidden())
+        self.assertEqual(self.window._volume_overlay.levels[0], 55)
+        self.assertEqual(self.window._gimmick_snap_divisor(), 4)
 
     def test_alt_wheel_leaves_the_fancy_arranger_timeline_alone(self):
         before = self.window.timeline.snap_divisor

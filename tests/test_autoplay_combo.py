@@ -41,7 +41,7 @@ class ComboFontTests(unittest.TestCase):
         self._font()
         (self.folder / "skin.ini").write_text("[Fonts]\nComboOverlap: 2\n")
         count = skin.TaikoSkin(self.folder).combo_count(12, 1.0)
-        self.assertEqual((count.width(), count.height()), (2 * 10 - 2, 20))
+        self.assertEqual((count.width(), count.height()), (2 * 10 - (2 + skin.COMBO_TIGHTEN), 20))
 
     def test_combo_prefix_may_name_a_subfolder(self):
         self._font("num", "Fonts")

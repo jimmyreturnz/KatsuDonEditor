@@ -7,6 +7,7 @@
 [![Downloads](https://img.shields.io/github/downloads/jimmyreturnz/KatsuDonEditor/total?style=flat-square&color=448DAB)](https://github.com/jimmyreturnz/KatsuDonEditor/releases)
 ![Python](https://img.shields.io/badge/made%20with-Python%20%2B%20PySide6-FCB806?style=flat-square)
 [![Stars](https://img.shields.io/github/stars/jimmyreturnz/KatsuDonEditor?style=flat-square&label=%E2%98%85%20star&color=f3a6bd)](https://github.com/jimmyreturnz/KatsuDonEditor/stargazers)
+[![Buy me a coffee](https://img.shields.io/badge/buy%20me%20a%20coffee-FFDD00?style=flat-square&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/jimmyreturnz)
 
 If you want to ask on how to use it, suggest ideas, or report bugs, my osu name is [jimmyreturnz](https://osu.ppy.sh/users/11306153)\
 my discord is also jimmyreturnz, thanks in advance!
